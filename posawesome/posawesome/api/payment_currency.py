@@ -29,7 +29,7 @@ def _precision(row, fieldname, fallback=2):
 
 def _tender_amount_precision(row):
     """Keep conversion inputs exact even when Currency display precision is lower."""
-    return max(_precision(row, "posa_original_amount"), TENDER_AMOUNT_PRECISION)
+    return max(_precision(row, "posa_original_amount") or 0, TENDER_AMOUNT_PRECISION)
 
 
 def _company_currency(invoice_doc):
