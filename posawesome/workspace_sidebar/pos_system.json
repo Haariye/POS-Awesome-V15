@@ -1,0 +1,39 @@
+{
+ "app": "posawesome",
+ "creation": "2026-07-16 13:59:27.793915",
+ "docstatus": 0,
+ "doctype": "Workspace Sidebar",
+ "header_icon": "retail",
+ "idx": 0,
+ "items": [
+  {
+   "child": 0,
+   "collapsible": 1,
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "POS System",
+   "link_to": "posapp",
+   "link_type": "Page",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Home",
+   "link_to": "POS Awesome",
+   "link_type": "Workspace",
+   "show_arrow": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-08-02 18:32:31.123297",
+ "modified_by": "sysadmin@dagaarsoft.app",
+ "module": "POSAwesome",
+ "name": "POS System",
+ "owner": "Administrator",
+ "standard": 1,
+ "title": "POS System"
+}
