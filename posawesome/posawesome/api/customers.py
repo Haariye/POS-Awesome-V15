@@ -93,23 +93,31 @@ def _find_duplicate_customer_records(
     allow_duplicate_names=False,
 ):
     """Return exact duplicate candidates without loading the full customer table."""
+
     checks = []
+
     if customer_name and not allow_duplicate_names:
         checks.append(("customer_name", str(customer_name).strip()))
-    if mobile_no:
-        checks.append(("mobile_no", str(mobile_no).strip()))
+
+    # Mobile number is allowed to be shared by different customers
+
     if email_id:
         checks.append(("email_id", str(email_id).strip().lower()))
+
     if tax_id:
         checks.append(("tax_id", str(tax_id).strip()))
 
     matches = {}
+
     for fieldname, value in checks:
         if not value:
             continue
+
         filters = {fieldname: value, "disabled": 0}
+
         if exclude_customer:
             filters["name"] = ["!=", exclude_customer]
+
         for customer in frappe.get_all(
             "Customer",
             filters=filters,
@@ -117,9 +125,15 @@ def _find_duplicate_customer_records(
             limit_page_length=5,
         ):
             customer_name_key = customer.get("name")
+
             if not customer_name_key:
                 continue
-            match = matches.setdefault(customer_name_key, dict(customer, matching_fields=[]))
+
+            match = matches.setdefault(
+                customer_name_key,
+                dict(customer, matching_fields=[]),
+            )
+
             match["matching_fields"].append(fieldname)
 
     return list(matches.values())

@@ -674,19 +674,13 @@ export default {
 					} else {
 						vm.dialog_data = [];
 						vm.has_more_invoices = false;
-						vm.toastStore.show({
-							title: __("No invoices found"),
-							color: "warning",
-						});
+						frappe.msgprint(__("No invoices found"));
 					}
 				},
 				error: function (err) {
 					vm.loading_more = false;
 					console.error("Error searching invoices:", err);
-					vm.toastStore.show({
-						title: __("Error searching invoices"),
-						color: "error",
-					});
+					frappe.msgprint(__("Error searching invoices"));
 				},
 			});
 		},
@@ -723,18 +717,12 @@ export default {
 					return_doc = message;
 				} catch (error) {
 					console.error("Error loading invoice for return:", error);
-					this.toastStore.show({
-						title: __("Error loading invoice details"),
-						color: "error",
-					});
+					frappe.msgprint(__("Error loading invoice details"));
 					return;
 				}
 
 				if (!return_doc || !Array.isArray(return_doc.items) || return_doc.items.length === 0) {
-					this.toastStore.show({
-						title: __("No returnable items found for this invoice"),
-						color: "warning",
-					});
+					frappe.msgprint(__("No returnable items found for this invoice"));
 					return;
 				}
 

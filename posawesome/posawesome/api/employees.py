@@ -64,7 +64,7 @@ def _get_user_doc(user: str):
 
 def _get_user_pin(user_doc) -> str:
     try:
-        return str(user_doc.get_password("posa_pos_pin") or "").strip()
+        return str(user_doc.get_password("posa_pos_pin", raise_exception=False) or "").strip()
     except Exception:
         frappe.log_error(
             frappe.get_traceback(),
@@ -328,7 +328,7 @@ def get_terminal_employees(pos_profile=None):
     )
     user_map = {row.get("name"): row for row in user_rows}
     supervisor_users = _get_pos_supervisor_users(list(user_map))
-    pin_lengths = {user: _get_user_pin_length(user) for user in user_map}
+    pin_lengths = {user: 0 for user in user_map}
     current_user = frappe.session.user
 
     employees = []

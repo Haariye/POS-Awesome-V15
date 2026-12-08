@@ -615,7 +615,6 @@ export default {
 						method: "posawesome.posawesome.api.customers.find_duplicate_customers",
 						args: {
 							customer_name: args.customer_name,
-							mobile_no: args.mobile_no,
 							email_id: args.email_id,
 							tax_id: args.tax_id,
 							company: vm.pos_profile.company,

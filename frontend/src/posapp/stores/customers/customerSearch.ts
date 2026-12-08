@@ -169,7 +169,6 @@ export function getCustomerDuplicateFields(
 ): CustomerDuplicateField[] {
 	const fields: CustomerDuplicateField[] = [
 		...(includeCustomerName ? (["customer_name"] as const) : []),
-		"mobile_no",
 		"email_id",
 		"tax_id",
 	];

@@ -43,7 +43,7 @@ export const useEmployeeStore = defineStore("employee", () => {
 	const terminalEmployees = ref<TerminalEmployee[]>([]);
 	const currentCashier = ref<TerminalEmployee | null>(null);
 	const switchDialogOpen = ref(false);
-	const lockDialogOpen = ref(true);
+	const lockDialogOpen = ref(false);
 	const terminalStateLoaded = ref(false);
 	const terminalLockPending = ref(false);
 	const invoiceUnlockPending = ref(false);

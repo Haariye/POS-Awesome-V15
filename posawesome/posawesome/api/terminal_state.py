@@ -45,7 +45,7 @@ def _default_state(profile_name: str) -> dict[str, Any]:
     return {
         "pos_profile": profile_name,
         "active_cashier": None,
-        "locked": True,
+        "locked": False,
         "verified_at": None,
         "locked_at": None,
     }
@@ -138,16 +138,10 @@ def lock_authorized_terminal(profile_doc: Any) -> dict[str, Any]:
 
 
 def get_active_terminal_cashier(pos_profile=None, *, require_unlocked: bool = True) -> str:
-    """Resolve authoritative cashier identity for invoice and privileged APIs."""
+    """Use the currently logged-in user as the cashier."""
 
-    get_authenticated_pos_user()
+    user = get_authenticated_pos_user()
     profile_doc = get_authorized_pos_profile(pos_profile)
     profile_name = _profile_name(profile_doc)
-    state = _read_state(profile_name)
-    if require_unlocked and state.get("locked"):
-        _permission_denied(_("This POS terminal is locked. Verify a cashier PIN to continue."))
 
-    cashier = cstr(state.get("active_cashier")).strip()
-    if not cashier:
-        _permission_denied(_("Verify a cashier PIN before using this POS terminal."))
-    return _ensure_assigned_enabled_cashier(profile_name, cashier)
+    return _ensure_assigned_enabled_cashier(profile_name, user)
