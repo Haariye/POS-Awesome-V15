@@ -332,7 +332,8 @@ export function _applyItemDetailPayload(
 	if (!lockReturnPricing) {
 		item.discount_percentage = data.discount_percentage;
 	}
-	item.warehouse = data.warehouse || item.warehouse;
+	// Keep a manually chosen pickup store (per-line warehouse feature).
+	item.warehouse = item._posa_line_warehouse || data.warehouse || item.warehouse;
 	item.has_batch_no = data.has_batch_no;
 	item.has_serial_no = data.has_serial_no;
 	item.allow_negative_stock = data.allow_negative_stock;

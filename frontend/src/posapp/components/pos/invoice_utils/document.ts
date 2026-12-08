@@ -593,6 +593,10 @@ export function get_invoice_items(context: any) {
 			batch_no: item.batch_no,
 			posa_notes: item.posa_notes,
 			posa_delivery_date: itemDeliveryDate,
+			// Only sent when a pickup store was picked for this line.
+			...(item._posa_line_warehouse && {
+				warehouse: item._posa_line_warehouse,
+			}),
 		};
 
 		if (requiresDeliveryDate && itemDeliveryDate) {

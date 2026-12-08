@@ -1465,6 +1465,39 @@ def _guard_return_cash_refund(invoice_doc):
         )
 
 
+def _capture_line_warehouses(invoice_doc, profile_doc):
+    """Per-line pickup store, opt-in per site via the POS Profile custom field
+    ``posa_allow_line_warehouse``. Returns {row position: warehouse} for rows
+    whose chosen warehouse differs from the profile's, or {} when disabled."""
+    if not cint(profile_doc.get("posa_allow_line_warehouse")):
+        return {}
+    # Allowed roles come only from the POS Profile table field (no defaults in code).
+    allowed = {r.get("role") for r in (profile_doc.get("posa_line_warehouse_roles") or []) if r.get("role")}
+    if not allowed or not allowed.intersection(frappe.get_roles()):
+        return {}
+    default_wh = profile_doc.get("warehouse")
+    company = invoice_doc.get("company") or profile_doc.get("company")
+    chosen = {}
+    for pos, row in enumerate(invoice_doc.get("items") or []):
+        wh = row.get("warehouse")
+        if not wh or wh == default_wh:
+            continue
+        wh_info = frappe.db.get_value("Warehouse", wh, ["company", "is_group", "disabled"], as_dict=True)
+        if not wh_info or wh_info.company != company or wh_info.is_group or wh_info.disabled:
+            frappe.throw(_("Warehouse {0} cannot be used as a pickup store.").format(wh))
+        chosen[pos] = wh
+    return chosen
+
+
+def _restore_line_warehouses(invoice_doc, chosen):
+    if not chosen:
+        return
+    items = invoice_doc.get("items") or []
+    for pos, wh in chosen.items():
+        if pos < len(items):
+            items[pos].warehouse = wh
+
+
 @frappe.whitelist()
 def update_invoice(data):
     currency_cache = {}
@@ -1588,7 +1621,9 @@ def update_invoice(data):
 
     # Set missing values first
     incoming_payment_rows = data.get("payments") or []
+    line_warehouses = _capture_line_warehouses(invoice_doc, profile_doc)
     invoice_doc.set_missing_values()
+    _restore_line_warehouses(invoice_doc, line_warehouses)
     _reapply_incoming_payment_amounts(invoice_doc, incoming_payment_rows)
     if effective_price_list:
         invoice_doc.selling_price_list = effective_price_list

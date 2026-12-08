@@ -40,6 +40,7 @@ doctype_js = {
     "POS Profile": "posawesome/api/pos_profile.js",
     "Sales Invoice": "posawesome/api/invoice.js",
     "Company": "posawesome/api/company.js",
+    "Delivery Note": "posawesome/api/store_pickup.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -109,11 +110,23 @@ doc_events = {
         "on_trash": "posawesome.posawesome.api.item_processing.alternates.clear_alternate_item_caches",
     },
     "Sales Invoice": {
+        "before_validate": "posawesome.posawesome.api.store_pickup.si_before_validate",
         "validate": "posawesome.posawesome.api.invoice.validate",
         "before_save": "posawesome.posawesome.api.payment_currency.preserve_multi_currency_payment_amounts",
         "before_submit": "posawesome.posawesome.api.invoice.before_submit",
-        "before_cancel": "posawesome.posawesome.api.invoice.before_cancel",
+        "on_submit": "posawesome.posawesome.api.store_pickup.si_on_submit",
+        "before_cancel": [
+            "posawesome.posawesome.api.invoice.before_cancel",
+            "posawesome.posawesome.api.store_pickup.si_before_cancel",
+        ],
         "on_cancel": "posawesome.posawesome.api.invoice.on_cancel",
+    },
+    "Delivery Note": {
+        "before_submit": "posawesome.posawesome.api.store_pickup.dn_before_submit",
+        "on_submit": "posawesome.posawesome.api.store_pickup.dn_status_changed",
+        "on_cancel": "posawesome.posawesome.api.store_pickup.dn_status_changed",
+        "on_update": "posawesome.posawesome.api.store_pickup.dn_status_changed",
+        "on_trash": "posawesome.posawesome.api.store_pickup.dn_status_changed",
     },
     "POS Invoice": {
         "validate": "posawesome.posawesome.api.invoice.validate",
