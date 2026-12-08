@@ -520,7 +520,7 @@ const canChangeLineWarehouse = computed(() =>
 	canChangeLineWarehouseFor(props.pos_profile, props.isReturnInvoice),
 );
 const { options: lineWarehouseOptions, load: loadLineWarehouses } = useLineWarehouseOptions(
-	props.pos_profile?.company,
+	props.pos_profile,
 );
 const onLineWarehouseChange = (item: any, value: string) => setLineWarehouse(item, value);
 

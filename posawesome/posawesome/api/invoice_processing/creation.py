@@ -1477,13 +1477,27 @@ def _capture_line_warehouses(invoice_doc, profile_doc):
         return {}
     default_wh = profile_doc.get("warehouse")
     company = invoice_doc.get("company") or profile_doc.get("company")
+    # Optional allowed store types (empty = all stores).
+    allowed_types = {
+        r.get("warehouse_type")
+        for r in (profile_doc.get("posa_pickup_warehouse_types") or [])
+        if r.get("warehouse_type")
+    }
     chosen = {}
     for pos, row in enumerate(invoice_doc.get("items") or []):
         wh = row.get("warehouse")
         if not wh or wh == default_wh:
             continue
-        wh_info = frappe.db.get_value("Warehouse", wh, ["company", "is_group", "disabled"], as_dict=True)
-        if not wh_info or wh_info.company != company or wh_info.is_group or wh_info.disabled:
+        wh_info = frappe.db.get_value(
+            "Warehouse", wh, ["company", "is_group", "disabled", "warehouse_type"], as_dict=True
+        )
+        if (
+            not wh_info
+            or wh_info.company != company
+            or wh_info.is_group
+            or wh_info.disabled
+            or (allowed_types and wh_info.warehouse_type not in allowed_types)
+        ):
             frappe.throw(_("Warehouse {0} cannot be used as a pickup store.").format(wh))
         chosen[pos] = wh
     return chosen

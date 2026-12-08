@@ -40,3 +40,4 @@ posawesome.patches.add_payment_entry_multi_currency_fields
 posawesome.patches.set_payment_tender_amount_precision
 posawesome.patches.add_store_pickup_approval
 posawesome.patches.add_dashboard_roles
+posawesome.patches.add_pickup_warehouse_types

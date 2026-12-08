@@ -23,24 +23,36 @@ export function shortStoreName(name?: string | null): string {
 	return base.slice(0, 4);
 }
 
-const optionsByCompany: Record<string, Ref<string[]>> = {};
+const optionsByKey: Record<string, Ref<string[]>> = {};
 const loading: Record<string, Promise<void> | undefined> = {};
 
-export function useLineWarehouseOptions(company?: string) {
-	const key = company || "";
-	if (!optionsByCompany[key]) optionsByCompany[key] = ref<string[]>([]);
-	const options = optionsByCompany[key];
+// Allowed store types from the POS Profile (empty = all stores).
+export function pickupWarehouseTypes(profile: any): string[] {
+	return (profile?.posa_pickup_warehouse_types || [])
+		.map((r: any) => r?.warehouse_type)
+		.filter(Boolean)
+		.sort();
+}
+
+export function useLineWarehouseOptions(profile: any) {
+	const company = profile?.company;
+	const types = pickupWarehouseTypes(profile);
+	const key = `${company || ""}|${types.join(",")}`;
+	if (!optionsByKey[key]) optionsByKey[key] = ref<string[]>([]);
+	const options = optionsByKey[key];
 
 	const load = async () => {
 		if (options.value.length) return;
 		if (!loading[key]) {
 			loading[key] = (async () => {
 				try {
+					const filters: Record<string, any> = { company, is_group: 0, disabled: 0 };
+					if (types.length) filters.warehouse_type = ["in", types];
 					const r = await (window as any).frappe.call({
 						method: "frappe.client.get_list",
 						args: {
 							doctype: "Warehouse",
-							filters: { company, is_group: 0, disabled: 0 },
+							filters,
 							fields: ["name"],
 							order_by: "name asc",
 							limit_page_length: 200,
@@ -58,6 +70,27 @@ export function useLineWarehouseOptions(company?: string) {
 	};
 
 	return { options, load };
+}
+
+// Available qty of one item in each of the given stores: { warehouse: qty }.
+export async function fetchStoreQtys(item: any, warehouses: string[]): Promise<Record<string, number>> {
+	if (!item?.item_code || !warehouses.length) return {};
+	try {
+		const r = await (window as any).frappe.call({
+			method: "posawesome.posawesome.api.items.get_available_qty",
+			args: {
+				items: JSON.stringify(
+					warehouses.map((wh) => ({ item_code: item.item_code, warehouse: wh, batch_no: item.batch_no })),
+				),
+			},
+		});
+		const out: Record<string, number> = {};
+		for (const row of r?.message || []) out[row.warehouse] = Number(row.available_qty || 0);
+		return out;
+	} catch (e) {
+		console.error("Failed to fetch store qtys", e);
+		return {};
+	}
 }
 
 export async function setLineWarehouse(item: any, value: string) {

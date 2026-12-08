@@ -412,6 +412,13 @@
 					:title="item._posa_line_warehouse"
 					>{{ shortStoreName(item._posa_line_warehouse) }}</span
 				>
+				<div
+					v-if="item._posa_line_warehouse && item._posa_line_wh_qty !== undefined"
+					class="posa-store-qty"
+					:class="{ 'posa-store-qty--low': item._posa_line_wh_qty < (item.stock_qty || item.qty || 0) }"
+				>
+					{{ formatFloat(item._posa_line_wh_qty) }}
+				</div>
 			</td>
 
 			<!-- Actions -->
@@ -427,7 +434,7 @@
 							class="posa-store-btn mr-1"
 							:title="item._posa_line_warehouse || __('Pickup Store')"
 							:aria-label="__('Pickup Store')"
-							@click.stop="loadStores"
+							@click.stop="openStoreMenu"
 						>
 							<v-icon size="small">mdi-warehouse</v-icon>
 						</v-btn>
@@ -439,7 +446,17 @@
 							:title="wh"
 							:active="wh === item.warehouse"
 							@click="setLineWarehouse(item, wh)"
-						/>
+						>
+							<template #append>
+								<span
+									class="posa-store-menu-qty"
+									:class="{ 'posa-store-qty--low': (storeQtys[wh] ?? 0) <= 0 }"
+								>
+									{{ storeQtys[wh] === undefined ? "…" : formatFloat(storeQtys[wh]) }}
+								</span>
+							</template>
+						</v-list-item>
+						<v-list-item v-if="!storeOptions.length" :title="__('No stores')" disabled />
 					</v-list>
 				</v-menu>
 				<v-btn
@@ -478,6 +495,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { getCartGridCellId, getCartGridRowId } from "../../../utils/cartFieldFocus";
 import {
 	canChangeLineWarehouse,
+	fetchStoreQtys,
 	setLineWarehouse,
 	shortStoreName,
 	useLineWarehouseOptions,
@@ -573,6 +591,16 @@ const discountPercentInput = ref(null);
 const discountAmountInput = ref(null);
 const uomSelect = ref(null);
 
+// Per-line pickup store button (only for enabled POS Profiles + allowed roles)
+const canPickStore = computed(() => canChangeLineWarehouse(props.posProfile, props.isReturnInvoice));
+const { options: storeOptions, load: loadStores } = useLineWarehouseOptions(props.posProfile);
+const storeQtys = ref({});
+const openStoreMenu = async () => {
+	await loadStores();
+	storeQtys.value = {};
+	storeQtys.value = await fetchStoreQtys(props.item, storeOptions.value);
+};
+
 const memoDeps = computed(() => {
 	return [
 		props.item.qty,
@@ -603,6 +631,11 @@ const memoDeps = computed(() => {
 		props.item.posa_offer_applied,
 		props.item.is_free_item,
 		props.item.price_list_rate,
+		props.item._posa_line_warehouse,
+		props.item._posa_line_wh_qty,
+		props.item.warehouse,
+		storeOptions.value.length,
+		JSON.stringify(storeQtys.value),
 		props.isExpanded,
 		props.rowIndex,
 		props.keyboardMode,
@@ -639,10 +672,6 @@ const selectedSerialCount = computed(() => {
 const serialSelectionComplete = computed(
 	() => selectedSerialCount.value === requiredSerialCount.value,
 );
-
-// Per-line pickup store button (only for enabled POS Profiles + allowed roles)
-const canPickStore = computed(() => canChangeLineWarehouse(props.posProfile, props.isReturnInvoice));
-const { options: storeOptions, load: loadStores } = useLineWarehouseOptions(props.posProfile?.company);
 
 const rowDomId = computed(() => (props.rowIndex >= 0 ? getCartGridRowId(props.rowIndex) : undefined));
 
@@ -1010,6 +1039,20 @@ function handleDiscountAmountPaste(event) {
 </script>
 
 <style scoped>
+.posa-store-qty {
+	font-size: 0.68rem;
+	font-weight: 600;
+	line-height: 1.1;
+	color: rgb(46, 125, 50);
+}
+.posa-store-menu-qty {
+	margin-left: 12px;
+	font-weight: 700;
+	color: rgb(46, 125, 50);
+}
+.posa-store-qty--low {
+	color: rgb(198, 40, 40) !important;
+}
 .posa-store-short {
 	display: inline-block;
 	max-width: 56px;
