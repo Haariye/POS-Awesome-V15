@@ -1,18 +1,16 @@
 <template>
-	<v-sheet
+	<div
 		v-if="pos_profile?.posa_allow_change_posting_date"
-		class="pos-header-bar px-4 py-3 mb-2"
-		rounded="lg"
-		elevation="1"
+		class="pos-header-bar"
 	>
-		<v-row align="center" dense>
+		<v-row align="center" dense class="ma-0">
 			<!-- Posting Date -->
 			<v-col
 				cols="12"
 				:sm="showPriceList ? 6 : 6"
 				:md="showPriceList ? 4 : 5"
 				:lg="showPriceList ? 4 : 5"
-				class="py-1"
+				class="py-0 px-1"
 			>
 				<VueDatePicker
 					ref="postingDatePicker"
@@ -35,13 +33,13 @@
 				sm="6"
 				md="4"
 				lg="4"
-				class="py-1"
+				class="py-0 px-1"
 			>
 				<v-select
 					v-model="internal_price_list"
 					:items="priceLists"
 					:label="priceListLabel"
-					density="comfortable"
+					density="compact"
 					variant="solo"
 					color="primary"
 					hide-details
@@ -58,7 +56,7 @@
 				:sm="showPriceList ? 12 : 6"
 				:md="showPriceList ? 4 : 7"
 				:lg="showPriceList ? 4 : 7"
-				class="py-1"
+				class="py-0 px-1"
 			>
 				<div class="balance-container">
 					<span class="balance-label">{{ __("Customer Balance") }}</span>
@@ -101,7 +99,7 @@
 				</div>
 			</v-col>
 		</v-row>
-	</v-sheet>
+	</div>
 </template>
 
 <script setup lang="ts">
@@ -172,10 +170,13 @@ defineExpose({ focusPostingDate });
 </script>
 
 <style scoped>
+/* Layout-compact: flat inline bar, no own background/shadow */
 .pos-header-bar {
-	background-color: var(--pos-card-bg, #ffffff);
-	border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-	transition: box-shadow 0.3s ease;
+	display: flex;
+	align-items: center;
+	padding: 2px 4px;
+	flex: 0 1 auto;
+	min-width: 0;
 }
 
 /* ── Date Picker ── */
@@ -197,10 +198,10 @@ defineExpose({ focusPostingDate });
 	min-width: 0;
 	background-color: var(--pos-input-bg, #f5f5f5);
 	color: var(--pos-text-primary, #212121);
-	border-radius: 10px;
+	border-radius: 8px;
 	border: 1px solid transparent;
-	padding: 10px 36px 10px 12px;
-	font-size: 0.9375rem;
+	padding: 5px 32px 5px 10px;
+	font-size: 0.8125rem;
 	transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -238,13 +239,13 @@ defineExpose({ focusPostingDate });
 
 /* ── Price List Select ── */
 .sleek-select :deep(.v-field) {
-	border-radius: 10px;
+	border-radius: 8px;
 }
 
 .sleek-select :deep(.v-field__input) {
-	padding-top: 8px;
-	padding-bottom: 8px;
-	font-size: 0.9375rem;
+	padding-top: 3px;
+	padding-bottom: 3px;
+	font-size: 0.8125rem;
 }
 
 /* ── Balance ── */
@@ -258,7 +259,7 @@ defineExpose({ focusPostingDate });
 }
 
 .balance-label {
-	font-size: 0.75rem;
+	font-size: 0.7rem;
 	color: rgba(var(--v-theme-on-surface), 0.6);
 	white-space: nowrap;
 	flex: 0 1 auto;
@@ -269,7 +270,7 @@ defineExpose({ focusPostingDate });
 
 .balance-skeleton :deep(.v-skeleton-loader__chip) {
 	border-radius: 16px;
-	height: 28px;
+	height: 24px;
 }
 
 .balance-chip {
@@ -280,7 +281,7 @@ defineExpose({ focusPostingDate });
 
 .balance-amount {
 	white-space: nowrap;
-	font-size: 1rem;
+	font-size: 0.8125rem;
 }
 
 /* ── Mobile ── */

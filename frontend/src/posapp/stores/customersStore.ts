@@ -50,9 +50,18 @@ const yieldCustomerProgress = () =>
 	});
 
 function getCustomerProfileScope(profile: POSProfile | null): string {
-	const profileName =
-		typeof profile?.name === "string" ? profile.name.trim() : "";
-	return profileName || "";
+    const profileName =
+        typeof profile?.name === "string" ? profile.name.trim() : "";
+
+    const customerGroups = Array.isArray((profile as any)?.customer_groups)
+        ? (profile as any).customer_groups
+              .map((row: any) => row?.customer_group)
+              .filter(Boolean)
+              .sort()
+              .join("|")
+        : "";
+
+    return [profileName, customerGroups].filter(Boolean).join("::");
 }
 
 function getStoredCustomerScope(): string {

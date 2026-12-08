@@ -73,8 +73,14 @@ def _fetch_item_prices(
     item_codes: Tuple[str, ...],
     customer: str,
     today: str,
+    customer_group: str = "",
 ):
-    """Return raw Item Price rows honoring date, currency and customer filters."""
+    """Return raw Item Price rows honoring date, currency and customer filters.
+
+    Includes customer-specific, customer-group (Item Price.customer may hold a
+    Customer Group) and general rows; priority is applied when building the
+    price map.
+    """
 
     if not item_codes:
         return []
@@ -85,6 +91,7 @@ def _fetch_item_prices(
         "item_codes": item_codes,
         "today": today,
         "customer": customer or "",
+        "customer_group": customer_group or "",
     }
     query = """
         SELECT
@@ -112,7 +119,7 @@ def _fetch_item_prices(
                 AND item_code IN %(item_codes)s
                 AND currency = %(currency)s
                 AND (valid_from IS NULL OR valid_from <= %(today)s)
-                AND IFNULL(customer, '') IN ('', %(customer)s)
+                AND IFNULL(customer, '') IN ('', %(customer)s, %(customer_group)s)
                 AND IFNULL(supplier, '') = ''
                 AND (valid_upto IS NULL OR valid_upto = '' OR valid_upto >= %(today)s)
         ) ip
@@ -122,6 +129,21 @@ def _fetch_item_prices(
     return frappe.db.sql(query, params, as_dict=True)
 
 
+def _get_customer_group(customer: Optional[str]) -> str:
+    """Return the customer group for a customer, or '' when unavailable.
+
+    Used only to widen the Item Price SQL filter so that group-level prices
+    become candidates. Selection priority is still applied in Python.
+    """
+
+    if not customer:
+        return ""
+    try:
+        return frappe.db.get_value("Customer", customer, "customer_group") or ""
+    except Exception:
+        return ""
+
+
 def get_item_prices(
     price_list: str,
     currency: str,
@@ -129,11 +151,19 @@ def get_item_prices(
     customer: Optional[str],
     today: Optional[str] = None,
     ttl: Optional[int] = None,
+    customer_group: Optional[str] = None,
 ):
     """Fetch Item Price data with optional redis caching based on TTL."""
 
     cached = _cache_wrapper(_price_cache, ttl, _fetch_item_prices)
-    return cached(price_list, currency, tuple(item_codes), customer or "", today or nowdate())
+    return cached(
+        price_list,
+        currency,
+        tuple(item_codes),
+        customer or "",
+        today or nowdate(),
+        customer_group or "",
+    )
 
 
 def _fetch_bin_qty(warehouse: str, item_codes: Tuple[str, ...]):
@@ -489,6 +519,25 @@ class ItemLookupData:
     bom_map: Dict[str, Dict[str, Any]]
 
 
+def _price_rank(row_customer: str, customer: Optional[str], customer_group: Optional[str]) -> int:
+    """Classify an Item Price row by specificity. Higher rank = higher priority.
+
+    3 = customer-specific  (Item Price.customer == POS customer)
+    2 = customer-group     (Item Price.customer == POS customer's group)
+    1 = general            (Item Price.customer is blank)
+    0 = belongs to a different customer/group  -> must be ignored
+    """
+
+    rc = (row_customer or "").strip()
+    if not rc:
+        return 1
+    if customer and rc == customer:
+        return 3
+    if customer_group and rc == customer_group:
+        return 2
+    return 0
+
+
 def _select_price(
     price_rows: Dict[str, frappe._dict],
     requested_uom: Optional[str],
@@ -623,6 +672,9 @@ class ItemDetailAggregator:
     ) -> None:
         self.pos_profile = pos_profile
         self.customer = customer
+        # Resolve the customer's group once so group-level Item Prices become
+        # candidates and can be ranked correctly (price priority fix).
+        self.customer_group = _get_customer_group(customer)
         self.price_list = price_list or pos_profile.get("selling_price_list")
         self.cache_ttl = self._resolve_ttl()
         self.today = nowdate()
@@ -705,6 +757,7 @@ class ItemDetailAggregator:
                     self.customer,
                     today=self.today,
                     ttl=self.cache_ttl,
+                    customer_group=self.customer_group,
                 ) or []
             else:
                 price_rows = _fetch_item_prices(
@@ -713,6 +766,7 @@ class ItemDetailAggregator:
                     item_codes_tuple,
                     self.customer or "",
                     self.today,
+                    self.customer_group,
                 )
 
         buying_price_list = self._resolve_buying_price_list()
@@ -785,9 +839,20 @@ class ItemDetailAggregator:
             batch_rows = _fetch_batches(self.warehouse, _normalize_codes(batch_items))
             serial_rows = _fetch_serials(self.warehouse, _normalize_codes(serial_items))
 
+        # Customer price priority: per item + UOM keep the most specific row
+        # (customer > customer group > general); rows for other customers are
+        # ignored. Never decided by creation/modified date.
         price_map: Dict[str, Dict[str, frappe._dict]] = {}
+        price_rank: Dict[Tuple[str, str], int] = {}
         for row in price_rows:
-            price_map.setdefault(row.item_code, {})[row.get("uom") or "None"] = row
+            rank = _price_rank(row.get("customer"), self.customer, self.customer_group)
+            if rank == 0:
+                continue
+            uom_key = row.get("uom") or "None"
+            key = (row.item_code, uom_key)
+            if rank > price_rank.get(key, 0):
+                price_rank[key] = rank
+                price_map.setdefault(row.item_code, {})[uom_key] = row
 
         buying_price_map: Dict[str, Dict[str, frappe._dict]] = {}
         for row in buying_price_rows:

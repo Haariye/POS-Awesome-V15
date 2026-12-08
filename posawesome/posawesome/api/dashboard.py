@@ -43,6 +43,12 @@ def _get_authorized_dashboard_profile(pos_profile: Any) -> tuple[dict[str, Any],
             _("A POS supervisor or manager is required for dashboard access."),
             frappe.PermissionError,
         )
+    # Optional extra limit: POS Profile "Dashboard Roles" (empty = no extra limit).
+    dashboard_roles = {
+        row.get("role") for row in (profile_doc.get("posa_dashboard_roles") or []) if row.get("role")
+    }
+    if dashboard_roles and not dashboard_roles.intersection(frappe.get_roles(frappe.session.user)):
+        frappe.throw(_("You are not allowed to open the dashboard."), frappe.PermissionError)
     return profile_doc.as_dict(), cashier
 
 

@@ -18,7 +18,7 @@
 				overflow: isCounterGridPresentation ? 'hidden' : 'auto',
 			}"
 			:class="[
-				'cards my-0 py-0 mt-3 resizable invoice-main-card',
+				'cards my-0 py-0 mt-0 resizable invoice-main-card',
 				'pos-themed-card',
 				{ 'return-mode': isReturnInvoice },
 				{ 'invoice-main-card--counter-grid': isCounterGridPresentation },
@@ -37,19 +37,46 @@
 					{{ __("Invoices saved as POS Invoices") }}
 				</v-alert>
 				<div class="invoice-sections">
-					<div class="invoice-top-grid">
-						<v-card flat class="invoice-section-card pos-themed-card">
-							<div class="invoice-section-heading">
-								<h3 class="invoice-section-heading__title">{{ __("Customer Details") }}</h3>
-							</div>
+					<!-- Layout-compact: merged customer + posting into single strip -->
+					<div class="invoice-compact-header">
+						<div class="invoice-compact-header__customer">
 							<InvoiceCustomerSection
 								ref="customerSection"
 								:pos_profile="pos_profile"
 								:invoiceTypes="invoiceTypes"
 								v-model="invoiceType"
 							/>
-						</v-card>
+						</div>
+						<PostingDateRow
+							v-if="pos_profile.posa_allow_change_posting_date"
+							ref="postingDateComponent"
+							:pos_profile="pos_profile"
+							:posting_date_display="posting_date_display"
+							:customer_balance="customer_balance"
+							:customer_balance_currency="customer_balance_currency"
+							:balance_loading="customer_balance_loading"
+							:price-list="selected_price_list"
+							:price-lists="price_lists"
+							:formatCurrency="formatCurrency"
+							:currencySymbol="currencySymbol"
+							@update:posting_date_display="
+								(val) => {
+									posting_date_display = val;
+								}
+							"
+							@update:priceList="
+								(val) => {
+									selected_price_list = val;
+								}
+							"
+						/>
+					</div>
 
+					<!-- Optional sections: delivery charges + multi currency (only if enabled) -->
+					<div
+						class="invoice-optional-grid"
+						v-if="pos_profile.posa_use_delivery_charges || pos_profile.posa_allow_multi_currency"
+					>
 						<v-card
 							v-if="pos_profile.posa_use_delivery_charges"
 							flat
@@ -72,42 +99,6 @@
 									(val) => {
 										selected_delivery_charge = val;
 										update_delivery_charges(conversion_rate, currency_precision);
-									}
-								"
-							/>
-						</v-card>
-					</div>
-
-					<div class="invoice-meta-grid">
-						<v-card
-							v-if="pos_profile.posa_allow_change_posting_date"
-							flat
-							class="invoice-section-card pos-themed-card"
-						>
-							<div class="invoice-section-heading">
-								<h3 class="invoice-section-heading__title">
-									{{ __("Posting and Price List") }}
-								</h3>
-							</div>
-							<PostingDateRow
-								ref="postingDateComponent"
-								:pos_profile="pos_profile"
-								:posting_date_display="posting_date_display"
-								:customer_balance="customer_balance"
-								:customer_balance_currency="customer_balance_currency"
-								:balance_loading="customer_balance_loading"
-								:price-list="selected_price_list"
-								:price-lists="price_lists"
-								:formatCurrency="formatCurrency"
-								:currencySymbol="currencySymbol"
-								@update:posting_date_display="
-									(val) => {
-										posting_date_display = val;
-									}
-								"
-								@update:priceList="
-									(val) => {
-										selected_price_list = val;
 									}
 								"
 							/>
@@ -152,9 +143,6 @@
 					</div>
 
 					<v-card flat class="invoice-section-card invoice-items-card pos-themed-card">
-						<div class="invoice-section-heading">
-							<h3 class="invoice-section-heading__title">{{ __("Invoice Items") }}</h3>
-						</div>
 						<div class="items-table-wrapper">
 							<InvoiceItemsActionToolbar
 								ref="actionToolbar"
@@ -1474,7 +1462,7 @@ export default {
 .invoice-shell {
 	display: flex;
 	flex-direction: column;
-	gap: var(--dynamic-sm);
+	gap: 4px;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: auto;
@@ -1670,13 +1658,12 @@ export default {
 	z-index: 1;
 }
 
-/* Dynamic padding for responsive layout */
+/* Layout-compact: tight padding to maximize cart area */
 .dynamic-padding {
-	/* Uniform spacing for better alignment */
-	padding: var(--dynamic-sm);
+	padding: 6px;
 	display: flex;
 	flex-direction: column;
-	gap: var(--dynamic-sm);
+	gap: 4px;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: visible;
@@ -1690,62 +1677,80 @@ export default {
 .invoice-sections {
 	display: flex;
 	flex-direction: column;
-	gap: var(--dynamic-sm);
+	gap: 4px;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: visible;
 	align-items: stretch;
 }
 
-.invoice-top-grid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: var(--dynamic-sm);
+/* Layout-compact: single merged header strip for customer + posting date */
+.invoice-compact-header {
+	display: flex;
+	align-items: stretch;
+	gap: 6px;
 	flex: 0 0 auto;
+	background: var(--pos-card-bg);
+	border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+	border-radius: 12px;
+	box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+	padding: 4px;
+	min-height: 0;
 }
 
-.invoice-meta-grid {
+.invoice-compact-header__customer {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+}
+
+/* Optional grid for delivery + multi-currency (only shown if enabled) */
+.invoice-optional-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: var(--dynamic-sm);
+	gap: 4px;
 	flex: 0 0 auto;
 }
 
 .invoice-section-card {
 	background: var(--pos-card-bg) !important;
 	border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-	border-radius: var(--pos-radius-md, 18px);
-	box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+	border-radius: 12px;
+	box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 	overflow: hidden;
 	flex: 0 0 auto;
 	min-height: fit-content;
 }
 
 .invoice-section-heading {
-	padding: 14px 16px 0;
+	padding: 6px 10px 0;
 }
 
 .invoice-section-heading__title {
 	margin: 0;
-	font-size: 1rem;
+	font-size: 0.75rem;
 	font-weight: 700;
-	line-height: 1.25;
-	color: var(--pos-text-primary);
+	line-height: 1.2;
+	color: var(--pos-text-secondary);
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
 }
 
+/* Layout-compact: items card fills ALL remaining space */
 .invoice-items-card {
-	padding-bottom: var(--dynamic-xs);
+	padding-bottom: 2px;
 	display: flex;
 	flex-direction: column;
-	flex: 0 0 auto;
-	min-height: 320px;
+	flex: 1 1 auto;
+	min-height: 380px;
 	overflow: visible;
 }
 
 /* Responsive breakpoints */
 @media (max-width: 768px) {
 	.invoice-shell {
-		gap: var(--dynamic-xs);
+		gap: 4px;
 	}
 
 	.invoice-main-card {
@@ -1756,8 +1761,7 @@ export default {
 	}
 
 	.dynamic-padding {
-		/* Smaller uniform padding on tablets */
-		padding: var(--dynamic-xs);
+		padding: 4px;
 		overflow: visible;
 	}
 
@@ -1769,11 +1773,12 @@ export default {
 		padding: 2px 4px;
 	}
 
-	.invoice-meta-grid {
-		grid-template-columns: 1fr;
+	.invoice-compact-header {
+		flex-direction: column;
+		gap: 4px;
 	}
 
-	.invoice-top-grid {
+	.invoice-optional-grid {
 		grid-template-columns: 1fr;
 	}
 
@@ -1782,12 +1787,11 @@ export default {
 	}
 
 	.invoice-items-card {
-		flex: 0 0 auto;
+		flex: 1 1 auto;
 		min-height: 320px;
 	}
 
 	.items-table-wrapper {
-		/* Adjust for smaller padding on tablets */
 		margin-left: 0;
 		margin-right: 0;
 		width: 100%;
@@ -1802,11 +1806,11 @@ export default {
 
 @media (max-width: 480px) {
 	.invoice-main-card {
-		margin-top: var(--dynamic-xs) !important;
+		margin-top: 2px !important;
 	}
 
 	.dynamic-padding {
-		padding: var(--dynamic-xs);
+		padding: 3px;
 	}
 
 	.dynamic-padding .v-row {
@@ -1817,16 +1821,15 @@ export default {
 		padding: 1px 2px;
 	}
 
-	.invoice-meta-grid {
-		grid-template-columns: 1fr;
+	.invoice-compact-header {
+		flex-direction: column;
 	}
 
-	.invoice-top-grid {
+	.invoice-optional-grid {
 		grid-template-columns: 1fr;
 	}
 
 	.items-table-wrapper {
-		/* Adjust for smallest screens */
 		margin-left: 0;
 		margin-right: 0;
 		width: 100%;
@@ -1846,12 +1849,12 @@ export default {
 	align-items: center;
 	justify-content: flex-end;
 	flex-wrap: wrap;
-	gap: 8px;
-	padding: 8px 16px;
+	gap: 6px;
+	padding: 4px 10px;
 	background-color: var(--pos-card-bg);
 	border-radius: 8px 8px 0 0;
 	box-sizing: border-box;
-	margin-bottom: 8px;
+	margin-bottom: 4px;
 }
 
 .item-search-field {
@@ -1867,14 +1870,14 @@ export default {
 
 .items-table-wrapper {
 	position: relative;
-	margin-top: var(--dynamic-sm);
+	margin-top: 4px;
 	width: 100%;
 	max-width: 100%;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-	flex: 0 0 auto;
-	min-height: 320px;
+	flex: 1 1 auto;
+	min-height: 380px;
 	min-width: 0;
 }
 
@@ -1886,7 +1889,7 @@ export default {
 }
 
 :deep(.items-table-wrapper .posa-items-table-container) {
-	flex: 0 0 auto;
+	flex: 1 1 auto;
 	min-height: 320px;
 	height: auto !important;
 	max-height: none !important;

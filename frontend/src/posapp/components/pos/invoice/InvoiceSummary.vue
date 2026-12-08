@@ -1,6 +1,6 @@
 <template>
 	<v-card
-		class="cards sticky-summary-card mb-0 py-2 px-3 rounded-lg pos-themed-card"
+		class="cards sticky-summary-card mb-0 py-1 px-2 rounded-lg pos-themed-card"
 		:class="{
 			'sticky-summary-card--dock-safe': useCompactSaleDock && !isCounterGrid,
 			'counter-grid-summary-card': isCounterGrid,
@@ -800,16 +800,17 @@ defineExpose({
 }
 
 .summary-content {
-	row-gap: 6px;
+	row-gap: 2px;
 }
 
+/* Layout-compact: tight summary hero to save space */
 .summary-hero {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 14px;
-	padding: 14px 16px;
-	border-radius: 20px;
+	gap: 8px;
+	padding: 6px 10px;
+	border-radius: 10px;
 	background:
 		linear-gradient(135deg, rgba(var(--v-theme-primary), 0.12), rgba(var(--v-theme-success), 0.08)),
 		var(--pos-surface-muted);
@@ -819,12 +820,12 @@ defineExpose({
 .summary-hero__copy {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 1px;
 	min-width: 0;
 }
 
 .summary-hero__eyebrow {
-	font-size: 0.72rem;
+	font-size: 0.65rem;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0;
@@ -832,7 +833,7 @@ defineExpose({
 }
 
 .summary-hero__amount {
-	font-size: clamp(1.2rem, 2vw, 1.8rem);
+	font-size: clamp(1rem, 1.6vw, 1.3rem);
 	line-height: 1.1;
 	color: var(--pos-text-primary);
 }
@@ -840,13 +841,13 @@ defineExpose({
 .summary-hero__meta {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px 14px;
-	font-size: 0.84rem;
+	gap: 4px 10px;
+	font-size: 0.72rem;
 	color: var(--pos-text-secondary);
 }
 
 .summary-hero__field-wrap {
-	width: min(260px, 100%);
+	width: min(200px, 100%);
 }
 
 .invoice-summary-actions {
@@ -899,7 +900,7 @@ defineExpose({
 	.summary-hero {
 		flex-direction: column;
 		align-items: stretch;
-		padding: 12px;
+		padding: 6px;
 	}
 
 	.summary-hero__field-wrap {
@@ -911,7 +912,7 @@ defineExpose({
 	}
 
 	.cards {
-		padding: 10px 12px !important;
+		padding: 6px 8px !important;
 	}
 
 	.summary-field {

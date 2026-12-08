@@ -39,23 +39,50 @@ def update_price_list_rate(item_code, price_list, rate, uom=None):
     return _("Item Price has been added or updated")
 
 
-@frappe.whitelist()
-def get_price_for_uom(item_code, price_list, uom):
-    """Return Item Price for the given item, price list and UOM.
+def _customer_price_rank(row_customer, customer=None, customer_group=None):
+    """Priority: customer-specific (3) > customer group (2) > general (1).
+    Rows for another customer/group return 0 and are ignored."""
+    rc = (row_customer or "").strip()
+    if not rc:
+        return 1
+    if customer and rc == customer:
+        return 3
+    if customer_group and rc == customer_group:
+        return 2
+    return 0
 
-    Tries the exact UOM first; falls back to a price without a UOM if not found.
+
+def _best_customer_rate(rows, customer=None, customer_group=None):
+    best_rank, best_rate = -1, None
+    for row in rows:
+        rank = _customer_price_rank(row.get("customer"), customer, customer_group)
+        if rank > best_rank:
+            best_rank, best_rate = rank, row.get("price_list_rate")
+    return best_rate if best_rank > 0 else None
+
+
+@frappe.whitelist()
+def get_price_for_uom(item_code, price_list, uom, customer=None):
+    """Return the Item Price rate for an item, price list and UOM.
+
+    Rows are chosen deterministically: customer-specific, then customer group,
+    then general. Tries the exact UOM first; falls back to a price without a UOM.
     """
     if not (item_code and price_list):
         return None
 
-    filters = {"item_code": item_code, "price_list": price_list}
+    customer_group = ""
+    if customer:
+        customer_group = frappe.db.get_value("Customer", customer, "customer_group") or ""
+
+    base = {"item_code": item_code, "price_list": price_list}
+    fields = ["price_list_rate", "customer"]
 
     if uom:
-        filters["uom"] = uom
-        price = frappe.db.get_value("Item Price", filters, "price_list_rate")
-        if price is not None:
-            return price
+        rows = frappe.get_all("Item Price", filters={**base, "uom": uom}, fields=fields)
+        rate = _best_customer_rate(rows, customer, customer_group)
+        if rate is not None:
+            return rate
 
-    filters.pop("uom", None)
-    filters["uom"] = ["in", ["", None]]
-    return frappe.db.get_value("Item Price", filters, "price_list_rate")
+    rows = frappe.get_all("Item Price", filters={**base, "uom": ["in", ["", None]]}, fields=fields)
+    return _best_customer_rate(rows, customer, customer_group)

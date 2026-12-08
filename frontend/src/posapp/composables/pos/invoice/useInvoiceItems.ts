@@ -167,6 +167,7 @@ export function useInvoiceItems(invoiceType: Ref<string>) {
 					available_columns.value
 						.filter((col) => {
 							if (col.required) return true;
+							if (col.key === "uom") return true;
 							if (col.key === "price_list_rate") return true;
 							if (
 								col.key === "discount_percentage" &&
