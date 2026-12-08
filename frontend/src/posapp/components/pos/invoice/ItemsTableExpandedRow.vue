@@ -452,6 +452,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import {
+	canChangeLineWarehouse as canChangeLineWarehouseFor,
+	setLineWarehouse,
+	useLineWarehouseOptions,
+} from "../../../composables/pos/invoice/useLineWarehouse";
 import { getDisplayableBatchOptions } from "../../../composables/pos/shared/useBatchSerial";
 import type { CartItem, POSProfile, InvoiceDoc } from "../../../types/models";
 
@@ -510,63 +515,14 @@ const rootAttrs = computed(() => {
 	return { colspan: props.colspan, class: className };
 });
 
-// Per-line pickup store. Off unless the POS Profile has the site-level custom
-// field posa_allow_line_warehouse enabled AND the user holds one of its roles.
-const canChangeLineWarehouse = computed(() => {
-	const profile = props.pos_profile || {};
-	if (!Number(profile.posa_allow_line_warehouse)) return false;
-	if (props.isReturnInvoice) return false;
-	// Allowed roles come only from the POS Profile table field (no defaults in code).
-	const allowed: string[] = (profile.posa_line_warehouse_roles || [])
-		.map((r: any) => r?.role)
-		.filter(Boolean);
-	if (!allowed.length) return false;
-	const userRoles: string[] = (window as any).frappe?.user_roles || [];
-	return allowed.some((r) => userRoles.includes(r));
-});
-
-const lineWarehouseOptions = ref<string[]>([]);
-let lineWarehousesLoaded = false;
-const loadLineWarehouses = async () => {
-	if (lineWarehousesLoaded) return;
-	lineWarehousesLoaded = true;
-	try {
-		const r = await (window as any).frappe.call({
-			method: "frappe.client.get_list",
-			args: {
-				doctype: "Warehouse",
-				filters: { company: props.pos_profile?.company, is_group: 0, disabled: 0 },
-				fields: ["name"],
-				order_by: "name asc",
-				limit_page_length: 200,
-			},
-		});
-		lineWarehouseOptions.value = (r?.message || []).map((w: any) => w.name);
-	} catch (e) {
-		lineWarehousesLoaded = false;
-		console.error("Failed to load warehouses", e);
-	}
-};
-
-const onLineWarehouseChange = async (item: any, value: string) => {
-	if (!value || value === item.warehouse) return;
-	item.warehouse = value;
-	item._posa_line_warehouse = value;
-	item._posa_line_wh_qty = undefined;
-	try {
-		const r = await (window as any).frappe.call({
-			method: "posawesome.posawesome.api.items.get_available_qty",
-			args: {
-				items: JSON.stringify([
-					{ item_code: item.item_code, warehouse: value, batch_no: item.batch_no },
-				]),
-			},
-		});
-		item._posa_line_wh_qty = Number(r?.message?.[0]?.available_qty || 0);
-	} catch (e) {
-		console.error("Failed to fetch store qty", e);
-	}
-};
+// Per-line pickup store (shared helpers; off unless enabled on the POS Profile).
+const canChangeLineWarehouse = computed(() =>
+	canChangeLineWarehouseFor(props.pos_profile, props.isReturnInvoice),
+);
+const { options: lineWarehouseOptions, load: loadLineWarehouses } = useLineWarehouseOptions(
+	props.pos_profile?.company,
+);
+const onLineWarehouseChange = (item: any, value: string) => setLineWarehouse(item, value);
 
 const getRaw = (item: any) => item?.raw || {};
 const getBatchOptions = (item: any) => getDisplayableBatchOptions(item?.batch_no_data);

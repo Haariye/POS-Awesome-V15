@@ -19,7 +19,10 @@
 			show-expand
 			item-value="posa_row_id"
 			class="posa-cart-table elevation-2 pos-themed-card"
-			:class="[tableClasses, { 'posa-cart-table--counter-grid': counterGrid }]"
+			:class="[
+				tableClasses,
+				{ 'posa-cart-table--counter-grid': counterGrid, 'posa-cart-table--pickup': pickupMode && !counterGrid },
+			]"
 			:items-per-page="virtualScrollConfig.itemsPerPage"
 			:item-height="virtualScrollConfig.itemHeight"
 			:buffer-size="virtualScrollConfig.bufferSize"
@@ -196,6 +199,7 @@ import {
 	type CartShortcutField,
 } from "../../../utils/cartFieldFocus";
 import { isEditableElement } from "../../../utils/keyboardNavigation";
+import { canChangeLineWarehouse } from "../../../composables/pos/invoice/useLineWarehouse";
 import "./items-table-styles.css";
 
 // Global declarations for Frappe
@@ -281,10 +285,18 @@ const { memoizedFormatFloat, memoizedFormatCurrency, clearFormatCache } = useFor
 	formatCurrency: props.formatCurrency,
 });
 
-const responsive = useItemsTableResponsive(
-	tableContainer,
-	computed(() => props.headers || []),
-);
+// Pickup-store mode: only for POS Profiles with pickup stores enabled (+ allowed role).
+const pickupMode = computed(() => canChangeLineWarehouse(props.pos_profile, props.isReturnInvoice));
+const STORE_COLUMN = { title: __("Store"), key: "posa_store", sortable: false, align: "center" };
+const tableHeaders = computed(() => {
+	const base = props.headers || [];
+	if (!pickupMode.value || base.some((h: any) => h?.key === "posa_store")) return base;
+	if (!(invoiceStore.items || []).some((it: any) => it?._posa_line_warehouse)) return base;
+	const idx = base.findIndex((h: any) => h?.key === "actions");
+	return idx < 0 ? [...base, STORE_COLUMN] : [...base.slice(0, idx), STORE_COLUMN, ...base.slice(idx)];
+});
+
+const responsive = useItemsTableResponsive(tableContainer, tableHeaders);
 const merge = useItemsTableMerge(computed(() => invoiceStore.items));
 const nameEdit = useItemsTableNameEdit();
 
@@ -340,7 +352,12 @@ const virtualScrollConfig = computed(() => {
 	const height = containerHeight.value || 600;
 
 	return {
-		itemHeight: tableDensity.value === "compact" ? 48 : tableDensity.value === "comfortable" ? 72 : 60,
+		itemHeight:
+			pickupMode.value || tableDensity.value === "compact"
+				? 48
+				: tableDensity.value === "comfortable"
+					? 72
+					: 60,
 		itemsPerPage: Math.max(20, Math.ceil(height / 60) + 5),
 		bufferSize: itemCount > 1000 ? 20 : itemCount > 500 ? 15 : 10,
 	};

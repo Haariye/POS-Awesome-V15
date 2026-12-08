@@ -404,8 +404,44 @@
 				</v-btn>
 			</td>
 
+			<!-- Pickup store (short name), only when enabled on the POS Profile -->
+			<td v-else-if="column.key === 'posa_store'" v-bind="getCellAttrs('posa_store', 'text-center')">
+				<span
+					v-if="item._posa_line_warehouse"
+					class="posa-store-short"
+					:title="item._posa_line_warehouse"
+					>{{ shortStoreName(item._posa_line_warehouse) }}</span
+				>
+			</td>
+
 			<!-- Actions -->
 			<td v-else-if="column.key === 'actions'" v-bind="getCellAttrs('actions', 'text-center')">
+				<v-menu v-if="canPickStore" location="bottom end" max-height="320">
+					<template #activator="{ props: menuProps }">
+						<v-btn
+							v-bind="menuProps"
+							icon
+							size="x-small"
+							variant="text"
+							:color="item._posa_line_warehouse ? 'primary' : undefined"
+							class="posa-store-btn mr-1"
+							:title="item._posa_line_warehouse || __('Pickup Store')"
+							:aria-label="__('Pickup Store')"
+							@click.stop="loadStores"
+						>
+							<v-icon size="small">mdi-warehouse</v-icon>
+						</v-btn>
+					</template>
+					<v-list density="compact">
+						<v-list-item
+							v-for="wh in storeOptions"
+							:key="wh"
+							:title="wh"
+							:active="wh === item.warehouse"
+							@click="setLineWarehouse(item, wh)"
+						/>
+					</v-list>
+				</v-menu>
 				<v-btn
 					:disabled="!!item.posa_is_replace"
 					size="small"
@@ -440,6 +476,12 @@
 <script setup>
 import { computed, nextTick, ref, watch } from "vue";
 import { getCartGridCellId, getCartGridRowId } from "../../../utils/cartFieldFocus";
+import {
+	canChangeLineWarehouse,
+	setLineWarehouse,
+	shortStoreName,
+	useLineWarehouseOptions,
+} from "../../../composables/pos/invoice/useLineWarehouse";
 import { normalizeCartEditQuantity } from "../../../utils/cartQuantity";
 import {
 	getItemLossRisk,
@@ -597,6 +639,10 @@ const selectedSerialCount = computed(() => {
 const serialSelectionComplete = computed(
 	() => selectedSerialCount.value === requiredSerialCount.value,
 );
+
+// Per-line pickup store button (only for enabled POS Profiles + allowed roles)
+const canPickStore = computed(() => canChangeLineWarehouse(props.posProfile, props.isReturnInvoice));
+const { options: storeOptions, load: loadStores } = useLineWarehouseOptions(props.posProfile?.company);
 
 const rowDomId = computed(() => (props.rowIndex >= 0 ? getCartGridRowId(props.rowIndex) : undefined));
 
@@ -964,6 +1010,18 @@ function handleDiscountAmountPaste(event) {
 </script>
 
 <style scoped>
+.posa-store-short {
+	display: inline-block;
+	max-width: 56px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	font-size: 0.72rem;
+	font-weight: 700;
+	white-space: nowrap;
+	overflow: hidden;
+	background: rgba(25, 118, 210, 0.1);
+	color: rgb(25, 118, 210);
+}
 /* Local styles specific to the row only */
 .currency-display {
 	display: flex;
