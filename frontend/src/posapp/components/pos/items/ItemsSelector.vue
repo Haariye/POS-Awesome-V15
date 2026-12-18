@@ -1562,7 +1562,35 @@ onMounted(async () => {
 	bindItemCatalogRecoveryListeners();
 });
 
+// External API: lets other apps (e.g. patient_patch prescriptions) add items to the cart.
+const addItemByCodeExternal = async (itemCode: string, qty: number = 1, extra: Record<string, any> = {}) => {
+	if (props.context !== "pos" || !itemCode) return null;
+	let found: any = itemsIntegration.getItemByCode?.(itemCode) || null;
+	if (!found) {
+		const res: any = await (window as any).frappe.call({
+			method: "posawesome.posawesome.api.items.get_items",
+			args: {
+				pos_profile: pos_profile.value,
+				price_list: active_price_list.value,
+				search_value: itemCode,
+			},
+		});
+		found = (res?.message || []).find((i: any) => i.item_code === itemCode) || null;
+	}
+	if (!found) return null;
+	return add_item({ ...found, ...(extra || {}) }, { qty: Math.abs(Number(qty) || 1) });
+};
+if (typeof window !== "undefined" && props.context === "pos") {
+	(window as any).posa_external = {
+		...((window as any).posa_external || {}),
+		addItemByCode: addItemByCodeExternal,
+	};
+}
+
 onBeforeUnmount(() => {
+	if ((window as any).posa_external?.addItemByCode === addItemByCodeExternal) {
+		delete (window as any).posa_external.addItemByCode;
+	}
 	unbindItemCatalogRecoveryListeners();
 	if (pharmacyNavigationFrame !== null) {
 		window.cancelAnimationFrame(pharmacyNavigationFrame);

@@ -596,6 +596,10 @@ export function get_invoice_items(context: any) {
 			batch_no: item.batch_no,
 			posa_notes: item.posa_notes,
 			posa_delivery_date: itemDeliveryDate,
+			// Pass through custom_* line fields set by other apps (e.g. prescription links)
+			...Object.fromEntries(
+				Object.entries(item).filter(([k, v]) => k.startsWith("custom_") && v !== undefined),
+			),
 			// Only sent when a pickup store was picked for this line.
 			...(item._posa_line_warehouse && {
 				warehouse: item._posa_line_warehouse,

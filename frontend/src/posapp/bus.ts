@@ -8,6 +8,11 @@ export type Events = {
 
 const bus: Emitter<Events> = mitt<Events>();
 
+// Expose the bus so other apps (e.g. patient_patch) can set the customer, etc.
+if (typeof window !== "undefined") {
+  (window as any).posa_bus = bus;
+}
+
 const eventBusPlugin = {
   emit: bus.emit.bind(bus),
   on: bus.on.bind(bus),

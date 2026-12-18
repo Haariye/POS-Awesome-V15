@@ -618,6 +618,17 @@ export default {
 		};
 
 		onMounted(async () => {
+			// External API: lets other apps (e.g. patient_patch prescriptions) select the customer.
+			window.posa_external = {
+				...(window.posa_external || {}),
+				setCustomer: async (name, customerName) => {
+					if (!name) return;
+					await customersStore.addOrUpdateCustomer({ name, customer_name: customerName || name });
+					tempSelectedCustomer.value = name;
+					internalCustomer.value = name;
+					customersStore.setSelectedCustomer(name);
+				},
+			};
 			await customersStore.searchCustomers("");
 
 			watch(
