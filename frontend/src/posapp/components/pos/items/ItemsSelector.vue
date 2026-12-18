@@ -1590,7 +1590,15 @@ const addItemByCodeExternal = async (itemCode: string, qty: number = 1, extra: R
 		found = res?.message && res.message.item_code === itemCode ? res.message : null;
 	}
 	if (!found) return null;
-	return add_item({ ...found, ...(extra || {}) }, { qty: Math.abs(Number(qty) || 1) });
+	// add_item does not always return the line, so confirm success from the cart itself
+	const cartQty = () =>
+		((invoiceStore as any).items?.value ?? (invoiceStore as any).items ?? [])
+			.filter((l: any) => l && l.item_code === itemCode)
+			.reduce((t: number, l: any) => t + (Number(l.qty) || 0), 0);
+	const before = cartQty();
+	const line = await add_item({ ...found, ...(extra || {}) }, { qty: Math.abs(Number(qty) || 1) });
+	await new Promise((r) => setTimeout(r, 0));
+	return line || cartQty() > before ? line || true : null;
 };
 if (typeof window !== "undefined" && props.context === "pos") {
 	(window as any).posa_external = {
