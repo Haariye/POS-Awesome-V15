@@ -1567,15 +1567,27 @@ const addItemByCodeExternal = async (itemCode: string, qty: number = 1, extra: R
 	if (props.context !== "pos" || !itemCode) return null;
 	let found: any = itemsIntegration.getItemByCode?.(itemCode) || null;
 	if (!found) {
+		// exact lookup by item code (text search can miss exact codes)
+		const profile: any = pos_profile.value || {};
 		const res: any = await (window as any).frappe.call({
-			method: "posawesome.posawesome.api.items.get_items",
+			method: "posawesome.posawesome.api.items.get_item_detail",
 			args: {
-				pos_profile: pos_profile.value,
+				item: JSON.stringify({
+					item_code: itemCode,
+					pos_profile: profile.name,
+					warehouse: profile.warehouse,
+					price_list: active_price_list.value,
+					company: profile.company,
+					currency: profile.currency,
+					qty: Math.abs(Number(qty) || 1),
+					doctype: "Sales Invoice",
+				}),
+				warehouse: profile.warehouse,
 				price_list: active_price_list.value,
-				search_value: itemCode,
+				company: profile.company,
 			},
 		});
-		found = (res?.message || []).find((i: any) => i.item_code === itemCode) || null;
+		found = res?.message && res.message.item_code === itemCode ? res.message : null;
 	}
 	if (!found) return null;
 	return add_item({ ...found, ...(extra || {}) }, { qty: Math.abs(Number(qty) || 1) });
