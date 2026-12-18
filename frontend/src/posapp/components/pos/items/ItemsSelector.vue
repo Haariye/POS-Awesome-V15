@@ -1604,6 +1604,7 @@ if (typeof window !== "undefined" && props.context === "pos") {
 	(window as any).posa_external = {
 		...((window as any).posa_external || {}),
 		addItemByCode: addItemByCodeExternal,
+		getPosProfile: () => (pos_profile.value as any)?.name || null,
 	};
 }
 
