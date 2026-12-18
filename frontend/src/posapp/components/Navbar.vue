@@ -121,6 +121,7 @@
 		<OfflineInvoicesDialog
 			v-model="showOfflineInvoices"
 			:pos-profile="posProfile"
+			:pending-count="pendingInvoices"
 			@deleted="updateAfterDelete"
 			@sync-all="syncPendingInvoices"
 		/>
@@ -163,7 +164,15 @@ import posLogo from "./pos/pos.png";
 import { forceClearAllCache } from "../../offline/index";
 import { clearAllCaches } from "../../utils/clearAllCaches";
 import { isOffline } from "../../offline/index";
+import { cacheOfflineCashiers, loadOfflineCashiers } from "../utils/offlineCashier";
 import { useRtl } from "../composables/core/useRtl";
+import { withRequestTimeout } from "../utils/requestTimeout";
+import { translate } from "../utils/translate";
+import { requestSafeRefresh } from "../services/safeRefresh";
+import { finishStartupPhase, startStartupPhase } from "../../utils/startupTrace";
+import { loadCachedTerminalEmployees, saveCachedTerminalEmployees } from "../utils/terminalEmployeeCache";
+
+const TERMINAL_SECURITY_REQUEST_TIMEOUT_MS = 20_000;
 
 const ServerUsageGadget = defineAsyncComponent(() => import("./navbar/ServerUsageGadget.vue"));
 const DatabaseUsageGadget = defineAsyncComponent(() => import("./navbar/DatabaseUsageGadget.vue"));
@@ -564,15 +573,68 @@ export default {
 				return;
 			}
 
-			try {
-				const response = await frappe.call({
-					method: "posawesome.posawesome.api.employees.get_terminal_employees",
-					args: {
-						pos_profile: this.posProfile.name,
-					},
-				});
-				this.employeeStore.setTerminalEmployees(response?.message || []);
-			} catch (error) {
+			const sessionUser = String(frappe.session?.user || "").trim();
+			const cachedEmployees = loadCachedTerminalEmployees(sessionUser, profileName);
+			const phase = startStartupPhase("cashier.employee_loading", {
+				profile: profileName,
+				cachedCount: cachedEmployees.length,
+				timeoutMs: TERMINAL_SECURITY_REQUEST_TIMEOUT_MS,
+			});
+			this.employeeStore.beginTerminalEmployeesLoad(profileName, cachedEmployees);
+			if (isOffline()) {
+				this.employeeStore.completeTerminalEmployeesLoad(
+					profileName,
+					loadOfflineCashiers(profileName),
+				);
+				this.employeeStore.applyTerminalState(null);
+				finishStartupPhase(phase, "ok", { offline: true });
+				return;
+			}
+			const employeesRequest = withRequestTimeout(
+				Promise.resolve().then(() =>
+					frappe.call({
+						method: "posawesome.posawesome.api.employees.get_terminal_employees",
+						args: {
+							pos_profile: profileName,
+							include_offline_access: 1,
+						},
+					}),
+				),
+				TERMINAL_SECURITY_REQUEST_TIMEOUT_MS,
+				"Timed out loading authorized cashiers.",
+			);
+			const stateRequest = withRequestTimeout(
+				Promise.resolve().then(() =>
+					frappe.call({
+						method: "posawesome.posawesome.api.employees.get_terminal_state",
+						args: {
+							pos_profile: profileName,
+						},
+					}),
+				),
+				TERMINAL_SECURITY_REQUEST_TIMEOUT_MS,
+				"Timed out loading terminal state.",
+			);
+
+			const [employeesResult] = await Promise.allSettled([employeesRequest]);
+
+			if (requestId !== this.terminalEmployeesRequestId || profileName !== this.posProfileName) {
+				return;
+			}
+
+			if (employeesResult.status === "fulfilled" && Array.isArray(employeesResult.value?.message)) {
+				this.employeeStore.completeTerminalEmployeesLoad(profileName, employeesResult.value.message);
+				saveCachedTerminalEmployees(sessionUser, profileName, employeesResult.value.message);
+				try {
+					cacheOfflineCashiers(profileName, employeesResult.value.message);
+				} catch (error) {
+					console.warn("Unable to cache offline cashier access", error);
+				}
+			} else {
+				const error =
+					employeesResult.status === "rejected"
+						? employeesResult.reason
+						: new Error("Cashier API returned an invalid response.");
 				console.error("Failed to load terminal employees", error);
 				this.employeeStore.setTerminalEmployees([]);
 			}
@@ -580,8 +642,75 @@ export default {
 		openEmployeeSwitch() {
 			this.employeeStore.openEmployeeSwitch();
 		},
-		lockPosScreen() {
-			this.employeeStore.lockTerminal();
+		setupTerminalSecurityChannel() {
+			if (typeof window === "undefined" || typeof window.BroadcastChannel !== "function") {
+				return;
+			}
+			this.terminalSecurityChannel = new window.BroadcastChannel("posa-terminal-security");
+			this.terminalSecurityChannel.onmessage = (event) => {
+				const message = event?.data;
+				if (message?.type !== "lock-intent" || message?.posProfile !== this.posProfile?.name) {
+					return;
+				}
+				this.employeeStore.markTerminalLockPending();
+				this.scheduleTerminalLockRetry(0);
+			};
+		},
+		scheduleTerminalLockRetry(delay) {
+			if (this.terminalLockRetryHandle !== null) return;
+			const retryDelay =
+				delay ?? Math.min(1000 * 2 ** Math.min(this.terminalLockRetryAttempt, 5), 30000);
+			this.terminalLockRetryHandle = setTimeout(() => {
+				this.terminalLockRetryHandle = null;
+				void this.persistTerminalLock();
+			}, retryDelay);
+		},
+		async persistTerminalLock() {
+			if (!this.posProfile?.name) return false;
+			if (isOffline()) return true;
+			if (this.terminalLockRequestInFlight) {
+				return this.terminalLockRequestInFlight;
+			}
+
+			this.terminalLockRequestInFlight = (async () => {
+				try {
+					const response = await frappe.call({
+						method: "posawesome.posawesome.api.employees.lock_terminal",
+						args: {
+							pos_profile: this.posProfile.name,
+						},
+					});
+					if (response?.message?.locked !== true) {
+						throw new Error("Server did not confirm terminal lock.");
+					}
+					this.employeeStore.applyTerminalState(response.message);
+					this.terminalLockRetryAttempt = 0;
+					return true;
+				} catch (error) {
+					console.error("Failed to persist terminal lock", error);
+					this.employeeStore.markTerminalLockPending();
+					this.terminalLockRetryAttempt += 1;
+					this.scheduleTerminalLockRetry();
+					return false;
+				} finally {
+					this.terminalLockRequestInFlight = null;
+				}
+			})();
+			return this.terminalLockRequestInFlight;
+		},
+		async lockPosScreen() {
+			this.employeeStore.markTerminalLockPending();
+			this.terminalSecurityChannel?.postMessage?.({
+				type: "lock-intent",
+				posProfile: this.posProfile?.name,
+			});
+			const locked = await this.persistTerminalLock();
+			if (!locked) {
+				this.toastStore.show({
+					title: this.__("Server lock pending; this tab remains blocked."),
+					color: "warning",
+				});
+			}
 		},
 
 		initializeNavbar() {
@@ -854,7 +983,7 @@ export default {
 			} finally {
 				this.clearingCache = false;
 				if (shouldReload) {
-					setTimeout(() => location.reload(), 1000);
+					setTimeout(() => requestSafeRefresh(), 1000);
 				}
 			}
 		},
@@ -1009,11 +1138,7 @@ export default {
 			}, 250);
 		},
 		__(text, args = []) {
-			if (window.__) {
-				const nextArgs = Array.isArray(args) ? args : [args];
-				return window.__(text, ...nextArgs);
-			}
-			return text;
+			return translate(text, args);
 		},
 	},
 	emits: [

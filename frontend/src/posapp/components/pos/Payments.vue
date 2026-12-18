@@ -22,8 +22,29 @@
 			></v-progress-linear>
 			<div ref="paymentContainer" class="overflow-y-auto payment-scroll">
 				<div :class="['payment-sections', { 'payment-sections--dialog': dialogMode }]">
+					<v-alert
+						v-if="exchangeSession?.stage === 'sale'"
+						color="success"
+						variant="tonal"
+						density="compact"
+						icon="mdi-swap-horizontal-bold"
+						class="exchange-payment-banner"
+					>
+						<strong>{{ __("Exchange settlement") }}</strong>
+						<span>
+							{{ __("Replacement sale") }} {{ currencySymbol(invoice_doc.currency)
+							}}{{ formatCurrency(invoice_doc.rounded_total || invoice_doc.grand_total) }} •
+							{{ __("Return credit") }} {{ currencySymbol(invoice_doc.currency)
+							}}{{ formatCurrency(exchangeSession.returnTotal) }} •
+							{{ exchangeSettlementLabel }} {{ currencySymbol(invoice_doc.currency)
+							}}{{ formatCurrency(exchangeSettlementAmount) }}
+						</span>
+					</v-alert>
 					<section class="payment-section payment-section--summary">
 						<div class="payment-section__header">
+							<span class="payment-section__icon"
+								><v-icon icon="mdi-calculator-variant-outline" size="18"
+							/></span>
 							<h3 class="payment-section__title">{{ __("Payment Summary") }}</h3>
 						</div>
 						<PaymentSummary
@@ -42,6 +63,10 @@
 							:formatCurrency="formatCurrency"
 							:gift-card-applied-amount="giftCardAppliedAmount"
 							:gift-card-code="giftCardRedemptions[0]?.gift_card_code || ''"
+							:exchange-active="exchangeSession?.stage === 'sale'"
+							:exchange-credit="Number(exchangeSession?.returnTotal || 0)"
+							:exchange-settlement-amount="exchangeSettlementAmount"
+							:exchange-settlement-label="exchangeSettlementLabel"
 							@show-paid-amount="showPaidAmount"
 							@show-diff-payment="showDiffPayment"
 							@show-paid-change="showPaidChange"
@@ -66,6 +91,9 @@
 						class="payment-section payment-section--methods"
 					>
 						<div class="payment-section__header">
+							<span class="payment-section__icon"
+								><v-icon icon="mdi-wallet-outline" size="18"
+							/></span>
 							<h3 class="payment-section__title">{{ __("Payment Methods") }}</h3>
 						</div>
 						<PaymentMethods
@@ -118,6 +146,9 @@
 
 					<section class="payment-section payment-section--adjustments">
 						<div class="payment-section__header">
+							<span class="payment-section__icon"
+								><v-icon icon="mdi-receipt-text-outline" size="18"
+							/></span>
 							<h3 class="payment-section__title">{{ __("Redemption and Totals") }}</h3>
 						</div>
 						<PaymentRedemption
@@ -187,6 +218,9 @@
 
 					<section class="payment-section payment-section--settlement">
 						<div class="payment-section__header">
+							<span class="payment-section__icon"
+								><v-icon icon="mdi-credit-card-check-outline" size="18"
+							/></span>
 							<h3 class="payment-section__title">{{ __("Credit and Output") }}</h3>
 						</div>
 						<PaymentOptions
@@ -241,6 +275,9 @@
 
 					<section class="payment-section payment-section--meta">
 						<div class="payment-section__header">
+							<span class="payment-section__icon"
+								><v-icon icon="mdi-account-tie-outline" size="18"
+							/></span>
 							<h3 class="payment-section__title">{{ __("Sales Person and Print") }}</h3>
 						</div>
 						<PaymentSelectionFields
@@ -319,6 +356,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, getCurrentInstance, nextTick } from "vue";
+import { SAFE_REFRESH_PREPARE } from "../../services/safeRefresh";
 import { storeToRefs } from "pinia";
 
 // Stores
@@ -362,6 +400,7 @@ import { parseBooleanSetting } from "../../utils/stock";
 import { toCompanyCurrency } from "../../utils/erpnextCurrency";
 import { focusFirstKeyboardTarget } from "../../utils/keyboardNavigation";
 import { resolveCounterGridPaymentShortcut } from "../../utils/counterGridPaymentShortcuts";
+import { getExchangeSettlement } from "../../utils/exchangeSettlement";
 
 // Components
 import PaymentSummary from "./payments/PaymentSummary.vue";
@@ -470,6 +509,19 @@ const invoice_doc = computed({
 	get: () => invoiceStore.invoiceDoc || {},
 	set: (value) => invoiceStore.setInvoiceDoc(value),
 });
+const exchangeSession = computed(() => invoiceStore.exchangeSession);
+const exchangeSettlement = computed(() => {
+	const sale = flt(
+		invoice_doc.value?.rounded_total || invoice_doc.value?.grand_total || 0,
+		currency_precision.value,
+	);
+	return getExchangeSettlement(sale, exchangeSession.value?.returnTotal || 0, currency_precision.value);
+});
+const exchangeSettlementAmount = computed(() => exchangeSettlement.value.amount);
+const exchangeSettlementLabel = computed(() => {
+	if (exchangeSettlement.value.type === "even") return __("Even exchange");
+	return exchangeSettlement.value.type === "payment" ? __("Customer pays") : __("Customer credit");
+});
 
 const resolveBelowCostOverride = (result) => {
 	const resolver = belowCostOverrideResolver;
@@ -544,10 +596,17 @@ const isPaymentOpen = computed(() => activeView.value === "payment" || paymentDi
 const netInvoiceSettlementAmount = computed(() => {
 	if (!invoice_doc.value) return 0;
 
-	const invoiceTotal = flt(
+	const rawInvoiceTotal = flt(
 		invoice_doc.value.rounded_total || invoice_doc.value.grand_total,
 		currency_precision.value,
 	);
+	const invoiceTotal = invoice_doc.value.is_return
+		? rawInvoiceTotal
+		: Math.max(
+				rawInvoiceTotal -
+					Math.max(0, flt(invoice_doc.value.posa_exchange_credit || 0, currency_precision.value)),
+				0,
+			);
 	const coveredAmount = flt(
 		(invoice_doc.value?.loyalty_amount || loyalty_amount.value || 0) +
 			(redeemed_customer_credit.value || 0),
@@ -648,6 +707,11 @@ const { loadPrintPage, printOfflineInvoice } = usePaymentPrinting({
 	invoiceType: invoiceType,
 	printFormat: print_format,
 });
+const printOfflineReceiptSafely = (doc) => {
+	void printOfflineInvoice(doc).catch((error) => {
+		toastStore.show({ title: __("Invoice saved; receipt printing failed"), detail: error?.message || String(error), color: "error" });
+	});
+};
 
 const paymentCalculations = usePaymentCalculations({
 	invoiceDoc: computed(() => invoiceStore.invoiceDoc),
@@ -669,15 +733,18 @@ const netCompanySettlementAmount = computed(() => {
 			toCompanyCurrency(paymentCurrencyContext(doc), doc.rounded_total || doc.grand_total),
 		currency_precision.value,
 	);
-	const giftCardInvoiceAmount = (Array.isArray(giftCardRedemptions.value)
-		? giftCardRedemptions.value
-		: []
+	const exchangeCreditCompany = toCompanyCurrency(
+		paymentCurrencyContext(doc),
+		Math.max(0, Number(doc.posa_exchange_credit || 0)),
+	);
+	const giftCardInvoiceAmount = (
+		Array.isArray(giftCardRedemptions.value) ? giftCardRedemptions.value : []
 	).reduce((sum, row) => sum + Number(row?.amount || 0), 0);
 	const coveredCompanyAmount =
 		Number(doc.loyalty_amount || loyalty_amount.value || 0) +
 		Number(redeemed_customer_credit.value || 0) +
 		toCompanyCurrency(paymentCurrencyContext(doc), giftCardInvoiceAmount);
-	const net = flt(companyTotal - coveredCompanyAmount, currency_precision.value);
+	const net = flt(companyTotal - exchangeCreditCompany - coveredCompanyAmount, currency_precision.value);
 	return doc.is_return ? Math.min(net, 0) : Math.max(net, 0);
 });
 
@@ -707,8 +774,7 @@ const {
 	diff_label,
 	change_due,
 	base_settlement,
-} =
-	paymentCalculations;
+} = paymentCalculations;
 
 const {
 	featureEnabled: changeCurrencyEnabled,
@@ -772,7 +838,7 @@ const {
 							waitForInvoiceProcessing: Boolean(printOptions.waitForInvoiceProcessing),
 						});
 					} else if (isOffline()) {
-						printOfflineInvoice(doc);
+						printOfflineReceiptSafely(doc);
 					} else {
 						loadPrintPage({
 							doc,
@@ -865,6 +931,7 @@ const { ensureReturnPaymentsAreNegative, restoreReturnPayments, validateSubmissi
 		},
 		currencyPrecision: currency_precision,
 		requestBelowCostOverride,
+		exchangeSession,
 	});
 
 const isGiftCardPayment = (payment) => {
@@ -1863,7 +1930,7 @@ const submitInvoiceWrapper = async (print, callbackOverrides = {}, options = {})
 							waitForInvoiceProcessing: Boolean(printOptions.waitForInvoiceProcessing),
 						});
 					} else if (isOffline()) {
-						printOfflineInvoice(doc);
+						printOfflineReceiptSafely(doc);
 					} else {
 						loadPrintPage({
 							doc,
@@ -1993,10 +2060,7 @@ const handleSubmitPaymentShortcut = async ({ print = false, amount = null } = {}
 			if (!preferredPayment) {
 				return;
 			}
-			const normalized = await setInvoiceEquivalent(
-				preferredPayment,
-				preferredPayment.amount,
-			);
+			const normalized = await setInvoiceEquivalent(preferredPayment, preferredPayment.amount);
 			if (!normalized) {
 				showMissingPaymentRate(preferredPayment);
 				return;
@@ -2300,7 +2364,14 @@ watch(selectedCustomer, (newCustomer, oldCustomer) => {
 });
 
 // Lifecycle
+const guardRefreshDuringPayment = (event) => {
+	if (submissionInFlight.value || loading.value) {
+		event.preventDefault();
+		event.detail.reasons.push("A payment is being processed. Wait for it to finish before refreshing.");
+	}
+};
 onMounted(() => {
+	window.addEventListener(SAFE_REFRESH_PREPARE, guardRefreshDuringPayment);
 	_shortcutHandlers.value.handlePaymentShortcut = handlePaymentShortcut.bind(this);
 	document.addEventListener("keydown", _shortcutHandlers.value.handlePaymentShortcut);
 
@@ -2371,6 +2442,7 @@ onMounted(() => {
 		eventBus.on("submit_payment_shortcut", handleSubmitPaymentShortcut);
 		eventBus.on("clear_invoice", () => {
 			invoiceStore.clear();
+			invoiceStore.clearExchange();
 			invoiceStore.resetPostingDate();
 			is_return.value = false;
 			is_credit_return.value = false;
@@ -2385,6 +2457,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	window.removeEventListener(SAFE_REFRESH_PREPARE, guardRefreshDuringPayment);
 	resolveBelowCostOverride({ approved: false });
 	eventBus.off("send_invoice_doc_payment");
 	eventBus.off("register_pos_profile");
@@ -2435,6 +2508,9 @@ defineExpose({
 
 .payment-card {
 	padding: var(--pos-space-2);
+	border: 1px solid var(--pos-border-light);
+	background: var(--pos-card-bg) !important;
+	box-shadow: var(--pos-elevation-2);
 }
 
 .payment-card--dialog {
@@ -2475,13 +2551,14 @@ defineExpose({
 }
 
 .payment-section {
-	background: var(--pos-surface-muted);
-	border: 1px solid var(--pos-border-light);
+	background: var(--pos-surface-raised);
+	border: 1px solid var(--pos-border);
 	border-radius: var(--pos-radius-md);
 	padding: var(--pos-space-3);
 	display: flex;
 	flex-direction: column;
 	gap: var(--pos-space-3);
+	box-shadow: var(--pos-elevation-1);
 }
 
 .payment-sections--dialog .payment-section {
@@ -2510,13 +2587,34 @@ defineExpose({
 }
 
 .payment-section--summary {
-	background: linear-gradient(180deg, rgba(var(--v-theme-primary), 0.08) 0%, var(--pos-surface-muted) 100%);
+	border-inline-start: 5px solid var(--pos-primary);
+	background:
+		linear-gradient(
+			90deg,
+			color-mix(in srgb, var(--pos-primary-container) 52%, transparent),
+			transparent 42%
+		),
+		var(--pos-surface-raised);
 }
 
 .payment-section__header {
 	display: flex;
-	flex-direction: column;
-	gap: 0;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--pos-space-2);
+	min-height: 28px;
+}
+
+.payment-section__icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	flex: 0 0 30px;
+	border-radius: var(--pos-radius-xs);
+	background: var(--pos-primary-container);
+	color: var(--pos-primary-variant);
 }
 
 .payment-section__subsection {
@@ -2530,7 +2628,7 @@ defineExpose({
 .payment-section__title {
 	margin: 0;
 	font-size: 1rem;
-	font-weight: 700;
+	font-weight: 650;
 	line-height: 1.2;
 	color: var(--pos-text-primary);
 }
@@ -2558,8 +2656,8 @@ defineExpose({
 	position: sticky;
 	bottom: 0;
 	z-index: 8;
-	padding-top: 8px;
-	background: linear-gradient(180deg, rgba(255, 255, 255, 0), var(--pos-surface) 30%);
+	padding: 10px 2px 2px;
+	background: linear-gradient(180deg, transparent, var(--pos-surface) 32%);
 }
 
 .payment-footer--dialog {
@@ -2637,7 +2735,7 @@ defineExpose({
 }
 
 .submit-highlight {
-	box-shadow: 0 0 0 4px rgb(var(--v-theme-primary));
+	box-shadow: 0 0 0 4px var(--pos-focus-ring);
 	transition: box-shadow 0.3s ease-in-out;
 }
 

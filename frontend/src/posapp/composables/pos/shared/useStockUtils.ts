@@ -1,4 +1,7 @@
-import { isOffline } from "../../../../offline/index";
+import {
+	getCachedItemPriceForUom,
+	isOffline,
+} from "../../../../offline/index";
 import { toSelectedCurrency } from "../../../utils/currencyConversion.js";
 import { getPlcConversionRate } from "../../../utils/erpnextCurrency";
 import { useToastStore } from "../../../stores/toastStore.js";
@@ -135,29 +138,56 @@ export function useStockUtils() {
 			: null;
 		let uomRate: number | null = null;
 		const hasPriceList = priceList !== null && priceList !== undefined;
-		// Price priority fix: the customer must be part of the cache key and the
-		// lookup, otherwise a customer-specific UOM rate (e.g. kiish $3.50) gets
-		// confused with the general/group rate (e.g. $5.10) that shares the same
-		// item + UOM. `context.customer` is the selected customer name (string).
+		const pricingCustomer =
+			context.customer ||
+			context.invoice_doc?.customer ||
+			context.customer_info?.customer ||
+			"";
+		const pricingCurrency =
+			context.price_list_currency ||
+			context.selected_currency ||
+			context.pos_profile?.currency ||
+			"";
+		const pricingDate =
+			context.posting_date || context.invoice_doc?.posting_date || "";
 		const customerName =
-			typeof context.customer === "string"
-				? context.customer
-				: context.customer && context.customer.name
-					? context.customer.name
-					: "";
+			typeof pricingCustomer === "string"
+				? pricingCustomer
+				: pricingCustomer?.name || "";
 		const uomPriceCache: Map<string, number | null> =
 			context._uomPriceCache instanceof Map
 				? context._uomPriceCache
 				: (context._uomPriceCache = new Map());
-		const uomPriceCacheKey = `${hasPriceList ? String(priceList) : ""}::${String(customerName || "")}::${String(item.item_code || "")}::${String(new_uom.uom || "")}`;
+		const uomPriceCacheKey = [
+			hasPriceList ? String(priceList) : "",
+			String(item.item_code || ""),
+			String(new_uom.uom || ""),
+			String(pricingCustomer),
+			String(pricingCurrency),
+			String(pricingDate),
+		].join("::");
 
 		if (uomPriceCache.has(uomPriceCacheKey)) {
 			uomRate = uomPriceCache.get(uomPriceCacheKey) ?? null;
 		}
 
-		// Only trust the local price-list cache when NO customer is selected.
-		// The cache stores a single rate per item+UOM and is not customer aware,
-		// so for a specific customer we must let the backend decide (below).
+		if (uomRate === null && priceList && isOffline()) {
+			const cachedPrice = await getCachedItemPriceForUom({
+				priceList: String(priceList),
+				itemCode: String(item.item_code || ""),
+				uom: String(new_uom.uom || ""),
+				customer: customerName || null,
+				currency: pricingCurrency || null,
+				date: pricingDate || null,
+			});
+			if (cachedPrice) {
+				uomRate = cachedPrice.price_list_rate ?? null;
+				uomPriceCache.set(uomPriceCacheKey, uomRate);
+			}
+		}
+
+		// Price priority fix: the local cache is not customer aware, so only
+		// trust it when no customer is selected.
 		if (
 			uomRate === null &&
 			!customerName &&
@@ -165,7 +195,7 @@ export function useStockUtils() {
 			context.getCachedPriceListItems
 		) {
 			const cached = context.getCachedPriceListItems(priceList) || [];
-			const match = cached.find(
+			const match = Array.isArray(cached) && cached.find(
 				(p) => p.item_code === item.item_code && p.uom === new_uom.uom,
 			);
 			if (match) {
@@ -190,7 +220,7 @@ export function useStockUtils() {
 						customer: customerName || undefined,
 					},
 				});
-				if (r.message) {
+				if (r.message !== undefined && r.message !== null) {
 					uomRate = parseFloat(r.message);
 					uomPriceCache.set(uomPriceCacheKey, uomRate);
 				} else {
@@ -202,20 +232,11 @@ export function useStockUtils() {
 			}
 		}
 
-		console.log("[useStockUtils] calcUom progress", {
-			item: item.item_code,
-			requestedUom: value,
-			foundUom: new_uom?.uom,
-			cf: item.conversion_factor,
-			uomRate,
-			token: activeUomCalcToken
-		});
-
 		if (activeUomCalcToken !== item._uom_calc_token) {
 			return;
 		}
 
-		if (uomRate) {
+		if (uomRate !== null) {
 			item._manual_rate_set = true;
 			item._manual_rate_set_from_uom = true;
 
@@ -249,11 +270,22 @@ export function useStockUtils() {
 						// offer.rate is in Price List Currency, convert to Company Currency
 						const offerRate = offer.rate * conversionFactor;
 						base_rate = context.flt(
-							offerRate * item.conversion_factor,
+							Math.min(
+								offerRate * item.conversion_factor,
+								base_price,
+							),
 							context.currency_precision,
 						);
-						base_price = base_rate;
-						item.discount_percentage = 0;
+						base_discount = context.flt(
+							Math.max(base_price - base_rate, 0),
+							context.currency_precision,
+						);
+						item.discount_percentage = base_price
+							? context.flt(
+									(base_discount / base_price) * 100,
+									context.currency_precision,
+								)
+							: 0;
 					} else if (offer.discount_type === "Discount Percentage") {
 						item.discount_percentage = offer.discount_percentage;
 						// uomRate is in Price List Currency, convert to Company Currency using base_price calculated above
@@ -271,7 +303,10 @@ export function useStockUtils() {
 							offer.discount_amount * conversionFactor;
 						item.discount_percentage = 0;
 						base_discount = context.flt(
-							offerDiscount * item.conversion_factor,
+							Math.min(
+								offerDiscount * item.conversion_factor,
+								base_price,
+							),
 							context.currency_precision,
 						);
 						base_rate = context.flt(
@@ -296,15 +331,10 @@ export function useStockUtils() {
 
 			if (context.calc_stock_qty) context.calc_stock_qty(item, item.qty);
 			refreshInvoiceTotals(context);
+			if (context.schedulePricingRuleApplication && !item.posa_offer_applied) {
+				context.schedulePricingRuleApplication();
+			}
 			if (context.forceUpdate) context.forceUpdate();
-
-			console.log("[useStockUtils] calcUom DONE (specific price)", {
-				item: item.item_code,
-				rate: item.rate,
-				price_list_rate: item.price_list_rate,
-				base_rate: item.base_rate,
-				base_price_list_rate: item.base_price_list_rate,
-			});
 			return;
 		}
 
@@ -461,6 +491,9 @@ export function useStockUtils() {
 		// Update item details
 		if (context.calc_stock_qty) context.calc_stock_qty(item, item.qty);
 		refreshInvoiceTotals(context);
+		if (context.schedulePricingRuleApplication && !item.posa_offer_applied) {
+			context.schedulePricingRuleApplication();
+		}
 		if (context.forceUpdate) context.forceUpdate();
 
 	};

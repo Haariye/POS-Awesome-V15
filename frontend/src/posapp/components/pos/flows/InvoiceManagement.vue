@@ -44,7 +44,7 @@
 								prepend-icon="mdi-view-grid-outline"
 								@click="viewMode = 'card'"
 							>
-								{{ __("Cards") }}
+								{{ __("Receipts") }}
 							</v-btn>
 							<v-btn
 								:variant="viewMode === 'list' ? 'flat' : 'text'"
@@ -80,7 +80,7 @@
 							<div class="invoice-tab-label">
 								<span>{{ __("History") }}</span>
 								<v-chip size="x-small" variant="flat" color="primary">{{
-									filteredHistoryInvoices.length
+									tabCountLabel("history", filteredHistoryInvoices.length)
 								}}</v-chip>
 							</div>
 						</v-tab>
@@ -88,7 +88,7 @@
 							<div class="invoice-tab-label">
 								<span>{{ __("Unpaid") }}</span>
 								<v-chip size="x-small" variant="flat" color="warning">{{
-									filteredUnpaidInvoices.length
+									tabCountLabel("partial", filteredUnpaidInvoices.length)
 								}}</v-chip>
 							</div>
 						</v-tab>
@@ -96,7 +96,7 @@
 							<div class="invoice-tab-label">
 								<span>{{ __("Drafts") }}</span>
 								<v-chip size="x-small" variant="flat" color="secondary">{{
-									filteredDraftInvoices.length
+									tabCountLabel("drafts", filteredDraftInvoices.length)
 								}}</v-chip>
 							</div>
 						</v-tab>
@@ -104,7 +104,7 @@
 							<div class="invoice-tab-label">
 								<span>{{ __("Returns") }}</span>
 								<v-chip size="x-small" variant="flat" color="error">{{
-									filteredReturnInvoices.length
+									tabCountLabel("returns", filteredReturnInvoices.length)
 								}}</v-chip>
 							</div>
 						</v-tab>
@@ -136,23 +136,17 @@
 									:items="historyStatusItems"
 									:label="__('Status')"
 								/>
-								<v-text-field
-									v-model="historyDateFrom"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('From Date')"
-								/>
-								<v-text-field
-									v-model="historyDateTo"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('To Date')"
+								<DateRangeFilter
+									v-model:from-date="historyDateFrom"
+									v-model:to-date="historyDateTo"
+									:aria-label="__('History date range')"
+									:start-label="__('Start date')"
+									:end-label="__('End date')"
+									:preset-label="__('Quick date ranges')"
+									:today-label="__('Today')"
+									:seven-days-label="__('7 days')"
+									:thirty-days-label="__('30 days')"
+									:clear-label="__('Clear')"
 								/>
 								<v-btn
 									class="history-repair-toggle"
@@ -172,6 +166,15 @@
 									>
 										{{ historyRepairCandidateCount }}
 									</v-chip>
+								</v-btn>
+								<v-btn
+									v-if="hasHistoryFilters"
+									variant="text"
+									color="error"
+									prepend-icon="mdi-filter-remove-outline"
+									@click="resetHistoryFilters"
+								>
+									{{ __("Reset filters") }}
 								</v-btn>
 							</div>
 
@@ -377,8 +380,10 @@
 										</div>
 									</div>
 
-									<div class="invoice-record-card__content">
-										<div class="meta-pair-grid">
+									<div
+										class="invoice-record-card__content invoice-record-card__content--receipt"
+									>
+										<div class="meta-pair-grid meta-pair-grid--receipt-facts">
 											<div class="meta-pair">
 												<div class="meta-pair__label">{{ __("Posting") }}</div>
 												<div class="meta-pair__value">
@@ -397,7 +402,10 @@
 													{{ formatCurrency(invoice.paid_amount || 0) }}
 												</div>
 											</div>
-											<div class="meta-pair">
+											<div
+												v-if="Number(invoice.change_amount || 0) !== 0"
+												class="meta-pair"
+											>
 												<div class="meta-pair__label">{{ __("Change Return") }}</div>
 												<div class="meta-pair__value meta-pair__value--warning">
 													{{ currencySymbol(invoice.currency) }}
@@ -417,13 +425,11 @@
 													{{ formatCurrency(invoice.outstanding_amount || 0) }}
 												</div>
 											</div>
-											<div class="meta-pair">
-												<div class="meta-pair__label">{{ __("Payment State") }}</div>
-												<div class="meta-pair__value">
-													{{ __(invoice.status || "Draft") }}
-												</div>
-											</div>
 										</div>
+										<InvoiceMiniReceipt
+											:invoice="invoice"
+											@view-all="viewInvoice(invoice)"
+										/>
 									</div>
 
 									<div class="invoice-record-card__actions">
@@ -434,6 +440,17 @@
 											:title="__('View Details')"
 											:aria-label="__('View invoice details')"
 											@click="viewInvoice(invoice)"
+										/>
+										<v-btn
+											v-if="canEditSubmittedInvoice(invoice)"
+											icon="mdi-pencil-outline"
+											size="small"
+											variant="text"
+											color="primary"
+											:data-testid="`invoice-management-edit-${invoice.name}`"
+											:title="__('Edit Invoice')"
+											:aria-label="__('Edit submitted invoice')"
+											@click="openEditInvoice(invoice)"
 										/>
 										<v-btn
 											icon="mdi-printer-outline"
@@ -494,24 +511,28 @@
 									:items="partialStatusItems"
 									:label="__('Payment Status')"
 								/>
-								<v-text-field
-									v-model="partialDateFrom"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('From Date')"
+								<DateRangeFilter
+									v-model:from-date="partialDateFrom"
+									v-model:to-date="partialDateTo"
+									color="warning"
+									:aria-label="__('Unpaid invoice date range')"
+									:start-label="__('Start date')"
+									:end-label="__('End date')"
+									:preset-label="__('Quick date ranges')"
+									:today-label="__('Today')"
+									:seven-days-label="__('7 days')"
+									:thirty-days-label="__('30 days')"
+									:clear-label="__('Clear')"
 								/>
-								<v-text-field
-									v-model="partialDateTo"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('To Date')"
-								/>
+								<v-btn
+									v-if="hasPartialFilters"
+									variant="text"
+									color="error"
+									prepend-icon="mdi-filter-remove-outline"
+									@click="resetPartialFilters"
+								>
+									{{ __("Reset filters") }}
+								</v-btn>
 							</div>
 
 							<div class="status-strip mb-4">
@@ -772,6 +793,10 @@
 												rounded
 											/>
 										</div>
+										<InvoiceMiniReceipt
+											:invoice="invoice"
+											@view-all="viewInvoice(invoice)"
+										/>
 									</div>
 
 									<div class="invoice-record-card__actions">
@@ -792,6 +817,17 @@
 											:title="__('View Details')"
 											:aria-label="__('View invoice details')"
 											@click="viewInvoice(invoice)"
+										/>
+										<v-btn
+											v-if="canEditSubmittedInvoice(invoice)"
+											icon="mdi-pencil-outline"
+											size="small"
+											variant="text"
+											color="primary"
+											:data-testid="`invoice-management-edit-${invoice.name}`"
+											:title="__('Edit Invoice')"
+											:aria-label="__('Edit submitted invoice')"
+											@click="openEditInvoice(invoice)"
 										/>
 										<v-btn
 											icon="mdi-printer-outline"
@@ -845,24 +881,28 @@
 									prepend-inner-icon="mdi-magnify"
 									:label="__(currentDraftSourceOption.searchLabel)"
 								/>
-								<v-text-field
-									v-model="draftDateFrom"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('From Date')"
+								<DateRangeFilter
+									v-model:from-date="draftDateFrom"
+									v-model:to-date="draftDateTo"
+									color="secondary"
+									:aria-label="__('Draft document date range')"
+									:start-label="__('Start date')"
+									:end-label="__('End date')"
+									:preset-label="__('Quick date ranges')"
+									:today-label="__('Today')"
+									:seven-days-label="__('7 days')"
+									:thirty-days-label="__('30 days')"
+									:clear-label="__('Clear')"
 								/>
-								<v-text-field
-									v-model="draftDateTo"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('To Date')"
-								/>
+								<v-btn
+									v-if="hasDraftFilters"
+									variant="text"
+									color="error"
+									prepend-icon="mdi-filter-remove-outline"
+									@click="resetDraftFilters"
+								>
+									{{ __("Reset filters") }}
+								</v-btn>
 							</div>
 
 							<div v-if="loading && activeTab === 'drafts'" class="tab-loader">
@@ -988,6 +1028,7 @@
 												</div>
 											</div>
 										</div>
+										<InvoiceMiniReceipt :invoice="invoice" :allow-view-all="false" />
 									</div>
 
 									<div class="invoice-record-card__actions">
@@ -1044,24 +1085,28 @@
 									prepend-inner-icon="mdi-magnify"
 									:label="__('Search return invoices or customers')"
 								/>
-								<v-text-field
-									v-model="returnDateFrom"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('From Date')"
+								<DateRangeFilter
+									v-model:from-date="returnDateFrom"
+									v-model:to-date="returnDateTo"
+									color="error"
+									:aria-label="__('Return invoice date range')"
+									:start-label="__('Start date')"
+									:end-label="__('End date')"
+									:preset-label="__('Quick date ranges')"
+									:today-label="__('Today')"
+									:seven-days-label="__('7 days')"
+									:thirty-days-label="__('30 days')"
+									:clear-label="__('Clear')"
 								/>
-								<v-text-field
-									v-model="returnDateTo"
-									type="date"
-									class="pos-themed-input"
-									variant="outlined"
-									density="compact"
-									hide-details
-									:label="__('To Date')"
-								/>
+								<v-btn
+									v-if="hasReturnFilters"
+									variant="text"
+									color="error"
+									prepend-icon="mdi-filter-remove-outline"
+									@click="resetReturnFilters"
+								>
+									{{ __("Reset filters") }}
+								</v-btn>
 							</div>
 
 							<div v-if="loading && activeTab === 'returns'" class="tab-loader">
@@ -1174,17 +1219,13 @@
 												</div>
 											</div>
 										</div>
+										<InvoiceMiniReceipt
+											:invoice="invoice"
+											@view-all="viewInvoice(invoice)"
+										/>
 									</div>
 
 									<div class="invoice-record-card__actions">
-										<v-btn
-											icon="mdi-eye-outline"
-											size="small"
-											variant="text"
-											:title="__('View Details')"
-											:aria-label="__('View invoice details')"
-											@click="viewInvoice(invoice)"
-										/>
 										<v-btn
 											icon="mdi-printer-outline"
 											size="small"
@@ -1393,7 +1434,10 @@ import {
 } from "../../../plugins/print";
 import { printDocumentViaQz } from "../../../services/qzTray";
 import { isOffline } from "../../../../offline/index";
+import { buildInvoicePdfUrl, shouldDownloadPdfForShareError } from "../../../utils/invoiceSharing";
+import DateRangeFilter from "../shared/DateRangeFilter.vue";
 import DocumentSourceSelector from "../shared/DocumentSourceSelector.vue";
+import InvoiceMiniReceipt from "./InvoiceMiniReceipt.vue";
 import {
 	canDeleteDocumentSourceRecord,
 	commitDocumentFlowAction,
@@ -1413,7 +1457,9 @@ const TAB_PAGE_SIZE = 25;
 export default {
 	mixins: [format],
 	components: {
+		DateRangeFilter,
 		DocumentSourceSelector,
+		InvoiceMiniReceipt,
 	},
 	setup() {
 		const uiStore = useUIStore();
@@ -1432,8 +1478,13 @@ export default {
 		const invoiceManagementDialogMaxWidth = computed(() =>
 			responsive.windowWidth.value < 1100 ? "100vw" : "1420px",
 		);
-		const { invoiceManagementDialog, invoiceManagementTargetTab, posProfile, posOpeningShift } =
-			storeToRefs(uiStore);
+		const {
+			invoiceManagementDialog,
+			invoiceManagementTargetTab,
+			invoiceManagementCustomer,
+			posProfile,
+			posOpeningShift,
+		} = storeToRefs(uiStore);
 		const { currentCashier } = storeToRefs(employeeStore);
 		return {
 			uiStore,
@@ -1445,6 +1496,7 @@ export default {
 			eventBus,
 			invoiceManagementDialog,
 			invoiceManagementTargetTab,
+			invoiceManagementCustomer,
 			posProfile,
 			posOpeningShift,
 			currentCashier,
@@ -1459,6 +1511,13 @@ export default {
 		activeTab: "history",
 		viewMode: "card",
 		loading: false,
+		loadingTab: null,
+		loadedTabs: {
+			history: false,
+			partial: false,
+			drafts: false,
+			returns: false,
+		},
 		pageSize: TAB_PAGE_SIZE,
 		tabPages: {
 			history: 1,
@@ -1564,6 +1623,29 @@ export default {
 		},
 		canDeleteActiveDraftSource() {
 			return canDeleteDocumentSourceRecord(this.currentDraftSource);
+		},
+		hasHistoryFilters() {
+			return Boolean(
+				this.historySearch ||
+					this.historyStatus !== "All" ||
+					this.historyDateFrom ||
+					this.historyDateTo ||
+					this.historyShowRepairCandidatesOnly,
+			);
+		},
+		hasPartialFilters() {
+			return Boolean(
+				this.partialSearch ||
+					this.partialStatus !== "All" ||
+					this.partialDateFrom ||
+					this.partialDateTo,
+			);
+		},
+		hasDraftFilters() {
+			return Boolean(this.draftSearch || this.draftDateFrom || this.draftDateTo);
+		},
+		hasReturnFilters() {
+			return Boolean(this.returnSearch || this.returnDateFrom || this.returnDateTo);
 		},
 		draftHeaders() {
 			return [
@@ -1722,6 +1804,7 @@ export default {
 		invoiceManagementDialog(value) {
 			if (value) {
 				this.activeTab = this.invoiceManagementTargetTab || "history";
+				this.historySearch = this.invoiceManagementCustomer || "";
 				this.draftSource = getDefaultCommercialDocumentSource(
 					this.posProfile,
 					this.uiStore.invoiceManagementDraftSource || this.draftSource,
@@ -1732,7 +1815,7 @@ export default {
 			} else this.resetPagination();
 		},
 		activeTab() {
-			this.refreshActiveTab();
+			this.ensureActiveTabLoaded();
 		},
 		filteredHistoryInvoices() {
 			this.resetTabPage("history");
@@ -1782,6 +1865,40 @@ export default {
 		},
 	},
 	methods: {
+		resetLoadedTabs() {
+			this.loadedTabs = {
+				history: false,
+				partial: false,
+				drafts: false,
+				returns: false,
+			};
+		},
+		tabCountLabel(tab, count) {
+			return this.loadedTabs?.[tab] ? count : "—";
+		},
+		resetHistoryFilters() {
+			this.historySearch = "";
+			this.historyStatus = "All";
+			this.historyDateFrom = "";
+			this.historyDateTo = "";
+			this.historyShowRepairCandidatesOnly = false;
+		},
+		resetPartialFilters() {
+			this.partialSearch = "";
+			this.partialStatus = "All";
+			this.partialDateFrom = "";
+			this.partialDateTo = "";
+		},
+		resetDraftFilters() {
+			this.draftSearch = "";
+			this.draftDateFrom = "";
+			this.draftDateTo = "";
+		},
+		resetReturnFilters() {
+			this.returnSearch = "";
+			this.returnDateFrom = "";
+			this.returnDateTo = "";
+		},
 		resetPagination() {
 			this.tabPages = {
 				history: 1,
@@ -2143,16 +2260,17 @@ export default {
 								Number(invoice?.outstanding_amount || 0) < 0,
 						);
 			if (!matchesRepairPattern) return null;
-			if (this.repairCandidateScopeReady) {
-				if (
-					Array.isArray(this.repairedChangeAllocationInvoiceNames) &&
-					this.repairedChangeAllocationInvoiceNames.includes(invoice?.name)
-				) {
-					return "repaired";
-				}
-				return "candidate";
+			if (!this.repairCandidateScopeReady) return null;
+			if (
+				Array.isArray(this.repairedChangeAllocationInvoiceNames) &&
+				this.repairedChangeAllocationInvoiceNames.includes(invoice?.name)
+			) {
+				return null;
 			}
-			return "candidate";
+			return Array.isArray(this.repairCandidateInvoiceNames) &&
+				this.repairCandidateInvoiceNames.includes(invoice?.name)
+				? "candidate"
+				: null;
 		},
 		repairStateLabel(state) {
 			if (state === "repaired") return __("Repaired");
@@ -2354,13 +2472,37 @@ export default {
 		},
 		async refreshAll() {
 			this.resetPagination();
-			await Promise.all([this.loadUnpaidInvoices(), this.loadHistory(), this.loadDrafts()]);
+			this.resetLoadedTabs();
+			await this.refreshActiveTab();
+		},
+		async ensureActiveTabLoaded() {
+			const tab = this.activeTab || "history";
+			if (this.loadedTabs?.[tab] || this.loadingTab) return;
+			await this.refreshActiveTab();
 		},
 		async refreshActiveTab() {
 			if (!this.invoiceManagementDialog) return;
-			if (this.activeTab === "drafts") return this.loadDrafts();
-			if (this.activeTab === "partial") return this.loadUnpaidInvoices();
-			return this.loadHistory();
+			const tab = this.activeTab || "history";
+			if (this.loadingTab) return;
+			this.loadingTab = tab;
+			try {
+				if (tab === "drafts") await this.loadDrafts();
+				else if (tab === "partial") await this.loadUnpaidInvoices();
+				else await this.loadHistory();
+
+				if (tab === "history" || tab === "returns") {
+					this.loadedTabs.history = true;
+					this.loadedTabs.returns = true;
+				} else {
+					this.loadedTabs[tab] = true;
+				}
+			} finally {
+				this.loadingTab = null;
+				const activeTab = this.activeTab || "history";
+				if (!this.loadedTabs?.[activeTab]) {
+					this.$nextTick?.(() => this.ensureActiveTabLoaded());
+				}
+			}
 		},
 		async loadUnpaidInvoices() {
 			if (!this.posProfile?.name) return void (this.unpaidInvoices = []);
@@ -2400,7 +2542,9 @@ export default {
 			}
 			this.loading = true;
 			try {
-				const filters = this.buildInvoiceFilters();
+				const filters = this.buildInvoiceFilters(
+					this.invoiceManagementCustomer ? { customer: this.invoiceManagementCustomer } : {},
+				);
 				const doctypes =
 					typeof this.historyInvoiceDoctypes === "function"
 						? this.historyInvoiceDoctypes()
@@ -2746,6 +2890,14 @@ export default {
 	gap: 12px;
 }
 
+.filter-grid {
+	align-items: center;
+}
+
+.filter-grid :deep(.date-range-filter) {
+	grid-column: span 2;
+}
+
 .summary-tile {
 	border-radius: 18px;
 	padding: 16px 18px;
@@ -2921,12 +3073,27 @@ export default {
 }
 
 .invoice-record-card {
-	border-radius: 22px;
+	position: relative;
+	border-radius: 18px;
 	overflow: hidden;
-	border: 1px solid rgba(148, 163, 184, 0.18);
+	border: 1px solid rgba(100, 116, 139, 0.2);
 	background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94));
-	box-shadow: 0 20px 44px rgba(15, 23, 42, 0.08);
+	box-shadow:
+		0 12px 28px rgba(15, 23, 42, 0.07),
+		0 2px 6px rgba(15, 23, 42, 0.04);
 	color: var(--pos-text-primary);
+	transition:
+		border-color 160ms ease,
+		box-shadow 160ms ease,
+		transform 160ms ease;
+}
+
+.invoice-record-card:hover {
+	transform: translateY(-1px);
+	border-color: rgba(var(--v-theme-primary), 0.28);
+	box-shadow:
+		0 16px 34px rgba(15, 23, 42, 0.09),
+		0 3px 8px rgba(15, 23, 42, 0.05);
 }
 
 .invoice-record-card__hero {
@@ -2934,7 +3101,7 @@ export default {
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 16px;
-	padding: 18px 20px;
+	padding: 15px 17px 14px;
 	background: linear-gradient(135deg, rgba(239, 246, 255, 0.95), rgba(224, 231, 255, 0.88));
 	border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
@@ -2957,14 +3124,15 @@ export default {
 }
 
 .invoice-record-card__title {
-	font-size: 1rem;
+	font-size: 0.94rem;
 	font-weight: 800;
-	line-height: 1.3;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
 }
 
 .invoice-record-card__subtitle {
-	margin-top: 6px;
-	font-size: 0.88rem;
+	margin-top: 4px;
+	font-size: 0.8rem;
 	color: var(--pos-text-secondary);
 }
 
@@ -2973,7 +3141,7 @@ export default {
 }
 
 .invoice-record-card__amount-label {
-	font-size: 0.72rem;
+	font-size: 0.62rem;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
@@ -2981,13 +3149,18 @@ export default {
 }
 
 .invoice-record-card__amount {
-	margin-top: 6px;
-	font-size: 1.1rem;
+	margin-top: 4px;
+	font-size: 1.16rem;
 	font-weight: 800;
+	font-variant-numeric: tabular-nums;
 }
 
 .invoice-record-card__content {
-	padding: 18px 20px;
+	padding: 13px 16px;
+}
+
+.invoice-record-card__content--receipt {
+	padding-bottom: 14px;
 }
 
 .invoice-record-card__actions {
@@ -2995,10 +3168,11 @@ export default {
 	align-items: center;
 	justify-content: flex-end;
 	flex-wrap: wrap;
-	gap: 8px;
-	padding: 14px 18px 18px;
+	gap: 5px;
+	min-height: 48px;
+	padding: 7px 12px;
 	border-top: 1px solid rgba(148, 163, 184, 0.12);
-	background: rgba(248, 250, 252, 0.76);
+	background: rgba(248, 250, 252, 0.58);
 }
 
 .invoice-management-card--dark .invoice-record-card {
@@ -3048,22 +3222,33 @@ export default {
 .meta-pair-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 14px;
+	gap: 1px;
+	overflow: hidden;
+	border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+	border-radius: 12px;
+	background: rgba(var(--v-theme-on-surface), 0.08);
 }
 
 .meta-pair-grid--compact {
-	margin-bottom: 16px;
+	margin-bottom: 10px;
 }
 
 .meta-pair {
-	padding: 12px 14px;
-	border-radius: 16px;
-	background: rgba(255, 255, 255, 0.82);
-	border: 1px solid rgba(148, 163, 184, 0.14);
+	min-width: 0;
+	min-height: 52px;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 0;
+	background: rgba(255, 255, 255, 0.76);
+}
+
+.meta-pair-grid--receipt-facts .meta-pair:first-child:last-child,
+.meta-pair-grid--receipt-facts .meta-pair:nth-child(3):last-child {
+	grid-column: 1 / -1;
 }
 
 .meta-pair__label {
-	font-size: 0.72rem;
+	font-size: 0.61rem;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
@@ -3071,10 +3256,11 @@ export default {
 }
 
 .meta-pair__value {
-	margin-top: 6px;
-	font-size: 0.92rem;
+	margin-top: 3px;
+	font-size: 0.8rem;
 	font-weight: 700;
-	line-height: 1.35;
+	line-height: 1.25;
+	font-variant-numeric: tabular-nums;
 }
 
 .meta-pair__value--success {
@@ -3085,8 +3271,8 @@ export default {
 }
 
 .payment-progress-block {
-	padding: 14px 16px;
-	border-radius: 16px;
+	padding: 10px 12px;
+	border-radius: 12px;
 	background: rgba(255, 255, 255, 0.84);
 	border: 1px solid rgba(148, 163, 184, 0.14);
 }
@@ -3102,8 +3288,8 @@ export default {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	margin-bottom: 10px;
-	font-size: 0.8rem;
+	margin-bottom: 7px;
+	font-size: 0.72rem;
 	font-weight: 700;
 }
 
@@ -3157,12 +3343,6 @@ export default {
 		border-radius: 0;
 	}
 
-	.invoice-record-card__hero {
-		flex-direction: column;
-	}
-	.invoice-record-card__amount-block {
-		text-align: left;
-	}
 	.invoice-management-footer {
 		padding-inline: 16px;
 		justify-content: stretch;
@@ -3173,12 +3353,10 @@ export default {
 }
 
 @media (max-width: 640px) {
-	.meta-pair-grid {
-		grid-template-columns: 1fr;
+	.filter-grid :deep(.date-range-filter) {
+		grid-column: span 1;
 	}
-	.invoice-record-card__actions {
-		justify-content: stretch;
-	}
+
 	.tab-pagination {
 		justify-content: center;
 	}

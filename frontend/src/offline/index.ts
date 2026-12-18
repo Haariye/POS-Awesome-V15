@@ -33,10 +33,15 @@ export * from "./writeQueue";
 export * from "./stock";
 export * from "./invoices";
 export * from "./invoiceOutbox";
+export * from "./invoiceRecovery";
 export * from "./customers";
 export * from "./payments";
 export * from "./cash_movements";
 export * from "./cache";
+export type {
+	ApplicableItemPriceQuery,
+	OfflineItemPriceRecord,
+} from "./repositories/ItemPriceRepository";
 export * from "./sync/types";
 export * from "./sync/resourceRegistry";
 export * from "./sync/syncState";
