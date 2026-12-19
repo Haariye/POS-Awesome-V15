@@ -262,6 +262,7 @@ fixtures = [
                     "Batch-posa_batch_price",
                     "POS Profile-posa_max_discount_allowed",
                     "POS Profile-posa_enable_below_cost_guard",
+                    "POS Profile-posa_show_only_own_drafts",
                     "POS Profile-posa_below_cost_action",
                     "POS Profile-posa_minimum_margin_percentage",
                     "POS Profile-posa_missing_cost_action",

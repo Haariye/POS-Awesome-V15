@@ -87,6 +87,10 @@ def get_draft_invoices(
 
         if pos_profile:
             filters["pos_profile"] = pos_profile
+            if frappe.get_cached_value(
+                "POS Profile", pos_profile, "posa_show_only_own_drafts"
+            ):
+                filters["owner"] = frappe.session.user
 
     fields = [
         "name",
